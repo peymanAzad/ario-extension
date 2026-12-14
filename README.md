@@ -12,6 +12,8 @@ Manage downloads and queues in a local Ario daemon from desktop Chrome or Firefo
 
 Management was verified with the Ario 0.2.4 API at commit `da9ef00`. Browser link handoff and interception require the daemon's version 1 browser handoff API. Use a daemon built from `640cc1c` or a later compatible revision. Both revisions report Ario 0.2.4, so check for browser handoff support in extension Settings. Ario keeps downloading when you close the extension.
 
+Finished downloads have an **Open containing folder** button that selects the downloaded file when Finder, File Explorer, or your Linux file manager supports it. It requires a daemon that reports `open_download_folder` in `GET /health` and is running in your desktop session.
+
 Updates preserve saved capture preferences. Your browser may ask you to approve the added permissions when updating from an earlier build.
 
 ## Load a release package locally

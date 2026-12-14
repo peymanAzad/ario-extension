@@ -7,6 +7,7 @@ import { Popup } from '@/features/downloads/popup';
 import { extractDownloadLinks } from '@/features/downloads/workflow-model';
 import { defaultDaemonOrigin } from '@/shared/api/endpoint';
 import { torrentLimit } from '@/shared/types/download-workflows';
+import { health, healthUrl } from './fixtures/daemon';
 import { dashboardDownloads, liveDownload } from './fixtures/dashboard';
 import { connectTestBackground, renderPage } from './render-page';
 import { server } from './setup';
@@ -25,6 +26,57 @@ function rejection(message: string, status = 400) {
 }
 
 beforeEach(connectTestBackground);
+
+it('opens the saved folder by download ID and displays daemon errors', async () => {
+  const user = userEvent.setup();
+  let calls = 0;
+  server.use(
+    http.get(healthUrl, () =>
+      HttpResponse.json({ ...health, open_download_folder: true }),
+    ),
+    http.post(`${downloadsUrl}/3/open-folder`, async ({ request }) => {
+      expect(await request.text()).toBe('');
+      calls += 1;
+      return calls === 1
+        ? rejection('The download folder is missing.', 409)
+        : new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderPage(<Popup />);
+  const openFolder = await screen.findByRole('button', {
+    name: 'Open containing folder for Report.pdf',
+  });
+  expect(
+    screen.getAllByRole('button', { name: /Open containing folder/ }),
+  ).toEqual([openFolder]);
+  await waitFor(() => expect(openFolder).toBeEnabled());
+  await user.click(openFolder);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The download folder is missing.',
+  );
+  await user.click(openFolder);
+  await waitFor(() => {
+    expect(calls).toBe(2);
+    expect(openFolder).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+it('shows upgrade guidance when the daemon cannot open folders', async () => {
+  const user = userEvent.setup();
+  const post = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(http.post(`${downloadsUrl}/3/open-folder`, post));
+  renderPage(<Popup />);
+  const openFolder = await screen.findByRole('button', {
+    name: 'Open containing folder for Report.pdf',
+  });
+  await waitFor(() => expect(openFolder).toBeEnabled());
+  await user.click(openFolder);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Update the Ario daemon to open download folders.',
+  );
+  expect(post).not.toHaveBeenCalled();
+});
 
 it('extracts unique links and magnets from mixed prose while preserving encoded URLs', () => {
   const signed = 'https://example.test/file_(1).zip?key=x%2By%26z';

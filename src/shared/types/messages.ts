@@ -172,6 +172,10 @@ export const backgroundMessageSchema = z.discriminatedUnion('operation', [
     expectedStatus: downloadStatusKeySchema,
   }),
   z.strictObject({
+    operation: z.literal('daemon.download.openFolder'),
+    ...downloadRequest,
+  }),
+  z.strictObject({
     operation: z.literal('daemon.download.move'),
     ...downloadRequest,
     queueId: downloadIdSchema,
@@ -232,6 +236,7 @@ export type BackgroundResults = {
   'daemon.download.add': DownloadLiveStatus;
   'daemon.download.torrent': DownloadLiveStatus;
   'daemon.download.action': DownloadLiveStatus;
+  'daemon.download.openFolder': null;
   'daemon.download.move': DownloadLiveStatus;
   'daemon.download.finetune': DownloadLiveStatus;
   'daemon.download.remove': DeleteFilesResult | null;

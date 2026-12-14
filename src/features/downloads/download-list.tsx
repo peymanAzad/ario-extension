@@ -5,6 +5,7 @@ import {
   File,
   FileText,
   Film,
+  FolderOpen,
   Music2,
   Pause,
   Play,
@@ -37,6 +38,7 @@ type RowControls = {
   unavailable: boolean;
   pending: (item: DownloadLiveStatus) => boolean;
   onAction: (item: DownloadLiveStatus) => void;
+  onOpenFolder: (item: DownloadLiveStatus) => void;
   onDetails: (item: DownloadLiveStatus) => void;
 };
 
@@ -52,9 +54,16 @@ function DownloadRow({
   const name = downloadName(item);
   const status = statusKey(item);
   const percent = progressPercent(item);
-  const action = downloadActions[status];
+  const action =
+    status === 'Completed' ? 'Open containing folder' : downloadActions[status];
   const ActionIcon =
-    action === 'Pause' ? Pause : action === 'Retry' ? RotateCw : Play;
+    status === 'Completed'
+      ? FolderOpen
+      : action === 'Pause'
+        ? Pause
+        : action === 'Retry'
+          ? RotateCw
+          : Play;
   const pending = controls.pending(item);
   const Icon = categoryIcons[item.download.category];
   const error =
@@ -128,20 +137,26 @@ function DownloadRow({
         )}
       </div>
       <div className="flex shrink-0 gap-0.5">
-        {status !== 'Completed' && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            disabled={pending || controls.unavailable}
-            aria-label={`${action} ${name}`}
-            title={action}
-            onClick={() => controls.onAction(item)}
-          >
-            <ActionIcon aria-hidden="true" />
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          disabled={pending || controls.unavailable}
+          aria-label={
+            status === 'Completed'
+              ? `${action} for ${name}`
+              : `${action} ${name}`
+          }
+          title={action}
+          onClick={() =>
+            status === 'Completed'
+              ? controls.onOpenFolder(item)
+              : controls.onAction(item)
+          }
+        >
+          <ActionIcon aria-hidden="true" />
+        </Button>
         <Button
           type="button"
           variant="ghost"

@@ -44,6 +44,7 @@ export const healthSchema = z.object({
   proxy_reachable: z.boolean().optional(),
   proxy_data: z.boolean().optional(),
   tui_managed: z.boolean(),
+  open_download_folder: z.boolean().optional(),
   download_speed: uint,
   active_downloads: uint,
   aria2_global_options: aria2GlobalOptions.optional(),

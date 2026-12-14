@@ -168,15 +168,27 @@ function Dashboard({
     return acting.has(id) || (status === 'Active' && pausing.get(id) === gid);
   }
 
-  async function runAction(item: DownloadLiveStatus) {
+  async function runAction(item: DownloadLiveStatus, action?: 'openFolder') {
     const { id } = item.download;
     if (unavailable || actionPending(item) || actionLocks.current.has(id))
       return;
+    const expectedStatus = statusKey(item);
+    const opensFolder = action === 'openFolder';
+    if (opensFolder && !health.data?.open_download_folder) {
+      setNotice({
+        message: 'Update the Ario daemon to open download folders.',
+        error: true,
+      });
+      return;
+    }
     actionLocks.current.add(id);
     setActing(new Set(actionLocks.current));
     setNotice(undefined);
-    const expectedStatus = statusKey(item);
     try {
+      if (opensFolder) {
+        await writeDownload('daemon.download.openFolder', { origin, id });
+        return;
+      }
       const result = await writeDownload('daemon.download.action', {
         origin,
         id,
@@ -190,9 +202,11 @@ function Dashboard({
     } catch (error) {
       setNotice({ message: workflowError(error), error: true });
     } finally {
-      await queryClient.invalidateQueries({
-        queryKey: daemonKeys.origin(origin),
-      });
+      if (!opensFolder) {
+        await queryClient.invalidateQueries({
+          queryKey: daemonKeys.origin(origin),
+        });
+      }
       actionLocks.current.delete(id);
       setActing(new Set(actionLocks.current));
     }
@@ -632,6 +646,7 @@ function Dashboard({
                 unavailable: unavailable || downloads.isError,
                 pending: actionPending,
                 onAction: (item) => void runAction(item),
+                onOpenFolder: (item) => void runAction(item, 'openFolder'),
                 onDetails: (item) => {
                   setNotice(undefined);
                   setWorkflow({

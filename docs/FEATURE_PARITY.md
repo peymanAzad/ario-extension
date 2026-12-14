@@ -26,10 +26,10 @@ The extension provides appearance and connection settings, read-only daemon sett
 ## Native and deferred workflows
 
 - Native daemon launch and shutdown remain TUI workflows. The extension leaves the daemon running after the UI closes.
-- Opening or revealing local files and folders stays native. Download details offers a copyable destination folder path.
+- Completed download rows use `POST /downloads/{id}/open-folder` to show the downloaded file selected in the system file manager, with folder opening as a fallback. This requires a daemon that advertises `open_download_folder` in `GET /health`. Download details also offers a copyable destination folder path.
 - Daemon configuration writes, remote connections, and mobile browser support are outside the planned extension scope.
 - The extension is unavailable in private browser windows. Automatic capture depends on browser observations and pause/resume support. Unsupported transfers stay in the browser. The [capture limitations](release/STORE.md#capture-limitations) cover signed links, session sharing, and history recovery.
 
 ## Phase 9 parity audit
 
-Compared the management routes with the TUI API and the browser handoff routes at daemon commit `640cc1c`. The extension uses the existing daemon endpoints for queue and download mutations. The daemon executes schedules and event commands. Recurring schedule fields follow the daemon timezone when reported. Terminal pane shortcuts, native file/folder actions, and daemon lifecycle controls are TUI-specific. Browser checks and their platform coverage are recorded in [implementation status](IMPLEMENTATION_STATUS.md#phase-9--cross-browser-verification-and-release-preparation).
+Compared the management routes with the TUI API and the browser handoff routes at daemon commit `640cc1c`. The extension uses the existing daemon endpoints for queue and download mutations. The daemon executes schedules and event commands. Recurring schedule fields follow the daemon timezone when reported. Terminal pane shortcuts, opening downloaded files, and daemon lifecycle controls are TUI-specific. Browser checks and their platform coverage are recorded in [implementation status](IMPLEMENTATION_STATUS.md#phase-9--cross-browser-verification-and-release-preparation).
