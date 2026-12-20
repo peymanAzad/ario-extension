@@ -369,8 +369,82 @@ try {
   await driver.findElement(By.xpath('//label[span[text()="Light"]]')).click();
   await driver.switchTo().window(popupHandle);
   await driver.get(`${origin}/confirmation.html`);
-  await heading('Download with Ario');
+  const confirmationDialog = () =>
+    driver.wait(
+      until.elementLocated(
+        By.xpath(
+          '//*[@role="dialog"]/descendant::h2[text()="Download with Ario"]',
+        ),
+      ),
+      10_000,
+    );
+  await confirmationDialog();
   await waitForTheme('light');
+
+  // Keep requests queued so WebDriver can drive the confirmation in a regular test tab.
+  const disableError = await driver.executeAsyncScript((done) => {
+    globalThis.browser.action.disable().then(
+      () => done(null),
+      (error) => done(error.message),
+    );
+  });
+  assert.equal(disableError, null);
+
+  async function openQueuedConfirmation() {
+    const previous = await driver.getAllWindowHandles();
+    await driver.switchTo().window(optionsHandle);
+    const queued = await driver.wait(
+      () =>
+        driver.executeAsyncScript(async (done) => {
+          const drafts = await globalThis.browser.storage.session.get(null);
+          done(
+            Object.keys(drafts).find(
+              (key) =>
+                /^(arioCapture|arioConfirmation):/.test(key) &&
+                drafts[key]?.toolbar,
+            ) ?? null,
+          );
+        }),
+      10_000,
+      'Expected a queued toolbar confirmation',
+    );
+    assert.deepEqual(
+      new Set(await driver.getAllWindowHandles()),
+      new Set(previous),
+    );
+    const error = await driver.executeAsyncScript(async (key, done) => {
+      const api = globalThis.browser;
+      try {
+        const { [key]: draft } = await api.storage.session.get(key);
+        const testWindow = await api.windows.create({
+          url: 'about:blank',
+          type: 'popup',
+        });
+        delete draft.toolbar;
+        await api.storage.session.set({
+          [key]: { ...draft, windowId: testWindow.id },
+        });
+        const id = key.split(':')[1];
+        await api.tabs.update(testWindow.tabs[0].id, {
+          url: `${api.runtime.getURL('confirmation.html')}#${id}`,
+        });
+        done(null);
+      } catch (error) {
+        done(error.message);
+      }
+    }, queued);
+    assert.equal(error, null);
+    const handle = await driver.wait(
+      async () =>
+        (await driver.getAllWindowHandles()).find(
+          (candidate) => !previous.includes(candidate),
+        ),
+      10_000,
+    );
+    await driver.switchTo().window(handle);
+    await confirmationDialog();
+    return handle;
+  }
 
   async function openLink(id) {
     await driver
@@ -395,22 +469,7 @@ try {
     } finally {
       await driver.setContext(firefox.Context.CONTENT);
     }
-    const handle = await driver.wait(
-      async () =>
-        (await driver.getAllWindowHandles()).find(
-          (candidate) =>
-            candidate !== popupHandle && candidate !== optionsHandle,
-        ),
-      10_000,
-      `Expected a confirmation window for ${id}`,
-    );
-    await driver.switchTo().window(handle);
-    await heading('Download with Ario');
-    assert.match(
-      await driver.getCurrentUrl(),
-      /\/confirmation\.html#[\da-f-]{36}$/,
-    );
-    return handle;
+    return openQueuedConfirmation();
   }
   async function closeConfirmation(handle) {
     await (await button('Close')).click();
@@ -444,17 +503,7 @@ try {
 
     async function captureWindow(id) {
       await driver.findElement(By.id(id)).click();
-      const handle = await driver.wait(
-        async () =>
-          (await driver.getAllWindowHandles()).find(
-            (candidate) =>
-              candidate !== popupHandle && candidate !== optionsHandle,
-          ),
-        10_000,
-      );
-      await driver.switchTo().window(handle);
-      await heading('Download with Ario');
-      return handle;
+      return openQueuedConfirmation();
     }
     const kept = await captureWindow('capture-keep');
     await (await button('Keep in browser')).click();
@@ -496,7 +545,7 @@ try {
     await waitForTheme('light');
     const cardColor = () =>
       driver.executeScript(
-        'return getComputedStyle(document.querySelector("section")).backgroundColor',
+        'return getComputedStyle(document.querySelector("[role=dialog]")).backgroundColor',
       );
     assert.equal(await cardColor(), lightBackground);
     await writeFile(
@@ -604,19 +653,8 @@ try {
     await driver.get(`${daemon.origin}/capture-fixture`);
 
     async function captureWindow(id) {
-      const previous = await driver.getAllWindowHandles();
       await driver.findElement(By.id(id)).click();
-      const handle = await driver.wait(
-        async () =>
-          (await driver.getAllWindowHandles()).find(
-            (candidate) => !previous.includes(candidate),
-          ),
-        8000,
-        `Expected a Firefox capture window for ${id}`,
-      );
-      await driver.switchTo().window(handle);
-      await waitForText('Browser download');
-      return handle;
+      return openQueuedConfirmation();
     }
     const kept = await captureWindow('capture-keep');
     await (await button('Keep in browser')).click();
@@ -739,16 +777,8 @@ try {
     assert.equal(await (await mediaButton()).getText(), 'Download with Ario');
     await driver.switchTo().frame(await driver.findElement(By.css('iframe')));
     const inFrame = await mediaButton();
-    const previous = await driver.getAllWindowHandles();
     await inFrame.click();
-    const confirmation = await driver.wait(
-      async () =>
-        (await driver.getAllWindowHandles()).find(
-          (handle) => !previous.includes(handle),
-        ),
-      10_000,
-    );
-    await driver.switchTo().window(confirmation);
+    await openQueuedConfirmation();
     const save = await button('Save for later');
     await driver.wait(until.elementIsEnabled(save), 10_000);
     await save.click();

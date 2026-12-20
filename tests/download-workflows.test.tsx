@@ -27,6 +27,66 @@ function rejection(message: string, status = 400) {
 
 beforeEach(connectTestBackground);
 
+it('opens completed downloads by ID and keeps the folder action separate', async () => {
+  const user = userEvent.setup();
+  let calls = 0;
+  const folder = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(
+    http.get(healthUrl, () =>
+      HttpResponse.json({
+        ...health,
+        open_download_file: true,
+        open_download_folder: true,
+      }),
+    ),
+    http.post(`${downloadsUrl}/3/open-file`, async ({ request }) => {
+      expect(await request.text()).toBe('');
+      calls += 1;
+      return calls === 1
+        ? rejection('The downloaded file is missing.', 409)
+        : new HttpResponse(null, { status: 204 });
+    }),
+    http.post(`${downloadsUrl}/3/open-folder`, folder),
+  );
+  renderPage(<Popup />);
+  const openFile = await screen.findByRole('button', {
+    name: 'Open Report.pdf',
+  });
+  expect(screen.queryByRole('button', { name: 'Open Movie.mp4' })).toBeNull();
+  await waitFor(() => expect(openFile).toBeEnabled());
+  await user.click(openFile);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The downloaded file is missing.',
+  );
+  openFile.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(calls).toBe(2);
+    expect(openFile).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  expect(folder).not.toHaveBeenCalled();
+  await user.click(button('Open containing folder for Report.pdf'));
+  await waitFor(() => expect(folder).toHaveBeenCalledTimes(1));
+  expect(calls).toBe(2);
+});
+
+it('shows upgrade guidance when the daemon cannot open files', async () => {
+  const user = userEvent.setup();
+  const post = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(http.post(`${downloadsUrl}/3/open-file`, post));
+  renderPage(<Popup />);
+  const openFile = await screen.findByRole('button', {
+    name: 'Open Report.pdf',
+  });
+  await waitFor(() => expect(openFile).toBeEnabled());
+  await user.click(openFile);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Update the Ario daemon to open downloaded files.',
+  );
+  expect(post).not.toHaveBeenCalled();
+});
+
 it('opens the saved folder by download ID and displays daemon errors', async () => {
   const user = userEvent.setup();
   let calls = 0;

@@ -51,9 +51,15 @@ import {
   eligibleDownload,
   observeDownloads,
 } from './download-observation';
+import {
+  confirmationWindow,
+  isConfirmationDraftKey,
+  listToolbarConfirmations,
+  openToolbarPopup,
+  ownsConfirmation,
+} from './confirmation-popup';
 
 const alarmName = 'ario-capture-recovery';
-const confirmationPage = '/confirmation.html';
 const draftOutcome = { state: 'draft' } as const;
 const pending = { state: 'pending' } as const;
 const inBrowser = { state: 'browser' } as const;
@@ -64,7 +70,9 @@ type Submission = Extract<CaptureRecord, { handoffId: string }>;
 const captureError = (message: string) =>
   new ArioError({ kind: 'extension', message });
 const ignore = () => undefined;
-export function createCapture() {
+export function createCapture(
+  onCommitted: (automatic: boolean) => void = ignore,
+) {
   const observer = observeDownloads();
   const operations = new Map<string, Promise<ConfirmationOutcome>>();
   const opening = new Map<string, Promise<void>>();
@@ -76,9 +84,6 @@ export function createCapture() {
 
   const permissionGranted = () =>
     browser.permissions.contains(capturePermissions);
-  const windowUrl = (id: string) =>
-    `${browser.runtime.getURL(confirmationPage)}#${id}`;
-
   async function list(): Promise<CaptureNotice[]> {
     const current = await listCaptures();
     const drafts = new Map(
@@ -120,8 +125,11 @@ export function createCapture() {
       const actionable = (await list()).filter(
         ({ state }) => state !== 'pending',
       );
+      const toolbar = await listToolbarConfirmations();
+      const count = new Set([...actionable.map(({ id }) => id), ...toolbar])
+        .size;
       await browser.action.setBadgeText({
-        text: actionable.length ? String(actionable.length) : '',
+        text: count ? String(count) : '',
       });
     });
     return statusUpdate.catch(ignore);
@@ -231,6 +239,7 @@ export function createCapture() {
     }
     const outcome = await finish(id, { state: 'committed', downloadId });
     await removeCapture(id);
+    onCommitted(record.automatic === true);
     return outcome;
   }
 
@@ -311,24 +320,17 @@ export function createCapture() {
     return fallback(id, record, record.phase === 'staging' && receipt === null);
   }
 
-  function openWindow(id: string, draft: CaptureDraft) {
+  function showConfirmation(id: string, draft: CaptureDraft, tabId?: number) {
     const launch = async () => {
-      const popup = await browser.windows
-        .create({
-          type: 'popup',
-          url: windowUrl(id),
-          focused: true,
-          width: 500,
-          height: 600,
-        })
-        .catch(ignore);
-      if (popup?.id === undefined) return;
-      try {
-        await saveCaptureDraft(id, { ...draft, windowId: popup.id });
-      } catch (error) {
-        await browser.windows.remove(popup.id).catch(ignore);
-        throw error;
-      }
+      const windowId = await confirmationWindow(tabId);
+      if (windowId === undefined) return;
+      await saveCaptureDraft(id, {
+        ...draft,
+        windowId,
+        toolbar: true,
+        queuedAt: Date.now(),
+      });
+      await openToolbarPopup(windowId);
     };
     const opened = launch().finally(() => opening.delete(id));
     opening.set(id, opened);
@@ -339,11 +341,12 @@ export function createCapture() {
     id: string,
     record: CaptureRecord,
     draft: CaptureDraft,
+    tabId?: number,
   ) {
     await saveCaptureDraft(id, { ...draft, outcome: draftOutcome });
     const { browserId, startedAt, origin } = record;
     await saveCapture(id, { browserId, startedAt, origin, phase: 'awaiting' });
-    await openWindow(id, draft);
+    await showConfirmation(id, draft, tabId);
     return draftOutcome;
   }
 
@@ -354,6 +357,7 @@ export function createCapture() {
     options: ImportOptions,
     suppress: boolean,
     automatic: boolean,
+    tabId?: number,
   ) {
     const current = await readSettings();
     const session = sessions.get(id);
@@ -375,6 +379,7 @@ export function createCapture() {
       phase: 'staging',
       handoffId: crypto.randomUUID(),
       suppress,
+      ...(automatic && { automatic }),
     };
     await saveCapture(id, submission);
     let receipt;
@@ -396,7 +401,7 @@ export function createCapture() {
           z.array(queueSchema),
         ).catch(ignore);
         if (queues && !queues.some(({ id }) => id === options.queue_id))
-          return prompt(id, record, draft);
+          return prompt(id, record, draft, tabId);
         return fallback(id, record);
       }
       await saveCapture(id, {
@@ -507,8 +512,8 @@ export function createCapture() {
           return fallback(id, record);
         }
         return automatic
-          ? stage(id, record, draft, draft.options, false, true)
-          : prompt(id, record, draft);
+          ? stage(id, record, draft, draft.options, false, true, observed.tabId)
+          : prompt(id, record, draft, observed.tabId);
       });
     } finally {
       preparing.delete(key);
@@ -516,15 +521,25 @@ export function createCapture() {
   }
 
   async function ownedDraft(id: string, sender: Browser.runtime.MessageSender) {
-    if (
-      sender.tab?.windowId === undefined ||
-      (sender.url !== windowUrl(id) &&
-        sender.url !== browser.runtime.getURL(confirmationPage))
-    )
-      return;
     await opening.get(id);
     const draft = await readCaptureDraft(id);
-    return sender.tab.windowId === draft?.windowId ? draft : undefined;
+    if (draft?.windowId === undefined) return;
+    return ownsConfirmation(id, { ...draft, windowId: draft.windowId }, sender)
+      ? draft
+      : undefined;
+  }
+
+  async function closeDraft(id: string) {
+    await operations.get(id)?.catch(ignore);
+    if ((await readCapture(id))?.phase === 'awaiting') await keep(id);
+    await removeCaptureDraft(id);
+  }
+
+  async function closeToolbar(
+    id: string,
+    sender: Browser.runtime.MessageSender,
+  ) {
+    if ((await ownedDraft(id, sender))?.toolbar) await closeDraft(id);
   }
 
   async function get(
@@ -580,14 +595,19 @@ export function createCapture() {
         const draft = await readCaptureDraft(id);
         const { capture, connection } = await readSettings();
         if (
+          draft?.windowId !== undefined &&
+          windows &&
+          !windows.has(draft.windowId)
+        ) {
+          await removeCaptureDraft(id);
+          return fallback(id, record);
+        }
+        if (
           !draft ||
           !capture.enabled ||
           connection.origin !== record.origin ||
           (draft.session &&
             (!capture.useBrowserSession || !sessions.has(id))) ||
-          (draft.windowId !== undefined &&
-            windows &&
-            !windows.has(draft.windowId)) ||
           !(await permissionGranted())
         )
           return fallback(id, record);
@@ -633,7 +653,7 @@ export function createCapture() {
       if (record?.phase !== 'awaiting' || !draft) return inBrowser;
       const outcome = await reconcileOne(id, record);
       if (outcome.state !== 'draft') return outcome;
-      if (draft.windowId === undefined) await openWindow(id, draft);
+      if (draft.windowId === undefined) await showConfirmation(id, draft);
       else await browser.windows.update(draft.windowId, { focused: true });
       if ((await readCaptureDraft(id))?.windowId === undefined)
         throw captureError(
@@ -744,14 +764,19 @@ export function createCapture() {
     browser.alarms.onAlarm.addListener(({ name }) => {
       if (name === alarmName) void reconcile().catch(ignore);
     });
+    browser.storage.onChanged.addListener((changes, area) => {
+      if (
+        area === 'session' &&
+        Object.keys(changes).some(isConfirmationDraftKey)
+      )
+        void refreshStatus();
+    });
     browser.windows.onRemoved.addListener((windowId) => {
       void Promise.allSettled(opening.values())
         .then(async () => {
           for (const { id, draft } of await listCaptureDrafts()) {
             if (draft.windowId !== windowId) continue;
-            await operations.get(id)?.catch(ignore);
-            if ((await readCapture(id))?.phase === 'awaiting') await keep(id);
-            await removeCaptureDraft(id);
+            await closeDraft(id);
           }
         })
         .catch(ignore);
@@ -765,6 +790,7 @@ export function createCapture() {
     submit,
     check,
     keep,
+    closeToolbar,
     reopen,
     list,
     dismiss,

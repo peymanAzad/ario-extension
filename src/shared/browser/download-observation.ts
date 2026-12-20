@@ -10,6 +10,7 @@ export const capturePermissions: Browser.permissions.Permissions = {
 type Item = Browser.downloads.DownloadItem;
 type Header = Browser.webRequest.HttpHeader;
 type Observation = {
+  tabId: number;
   first: string;
   current: string;
   next?: string;
@@ -138,6 +139,7 @@ export function observeDownloads() {
       return;
     }
     requests.set(requestId, {
+      tabId: details.tabId,
       first: href,
       current: href,
       started: timeStamp,
@@ -304,7 +306,7 @@ export function observeDownloads() {
     entry.claimed = true;
     const session = entry.session;
     entry.session = undefined;
-    return { url: entry.current, session };
+    return { url: entry.current, session, tabId: entry.tabId };
   }
 
   return { attach, detach: stop, match };

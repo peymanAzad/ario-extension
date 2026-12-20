@@ -38,6 +38,7 @@ type RowControls = {
   unavailable: boolean;
   pending: (item: DownloadLiveStatus) => boolean;
   onAction: (item: DownloadLiveStatus) => void;
+  onOpenFile: (item: DownloadLiveStatus) => void;
   onOpenFolder: (item: DownloadLiveStatus) => void;
   onDetails: (item: DownloadLiveStatus) => void;
 };
@@ -74,7 +75,17 @@ function DownloadRow({
     ? `${statusLabels[status]} · acquiring metadata`
     : statusLabels[status];
   return (
-    <article className="download-row" aria-label={name}>
+    <article className="download-row relative" aria-label={name}>
+      {status === 'Completed' && (
+        <button
+          type="button"
+          className="absolute inset-0 rounded-sm enabled:cursor-pointer enabled:hover:ring-1 enabled:hover:ring-inset enabled:hover:ring-primary/40"
+          aria-label={`Open ${name}`}
+          title={`Open ${name}`}
+          disabled={pending || controls.unavailable}
+          onClick={() => controls.onOpenFile(item)}
+        />
+      )}
       <span className="download-file-icon">
         <Icon size={17} aria-hidden="true" />
       </span>
@@ -136,7 +147,7 @@ function DownloadRow({
           </p>
         )}
       </div>
-      <div className="flex shrink-0 gap-0.5">
+      <div className="relative flex shrink-0 gap-0.5 self-start">
         <Button
           type="button"
           variant="ghost"

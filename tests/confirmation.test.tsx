@@ -7,6 +7,7 @@ import type { Browser } from 'wxt/browser';
 import { Confirmation } from '@/features/confirmation/confirmation';
 import { defaultDaemonOrigin } from '@/shared/api/endpoint';
 import { createBackgroundHandler } from '@/shared/browser/background';
+import { listToolbarConfirmations } from '@/shared/browser/confirmation-popup';
 import { createConfirmations } from '@/shared/browser/confirmations';
 import { handoffLink } from '@/shared/types/confirmation';
 import { defaultExtensionSettings } from '@/shared/types/settings';
@@ -24,6 +25,7 @@ const handoffPath = `${defaultDaemonOrigin}/browser-handoffs`;
 
 beforeEach(() => {
   vi.spyOn(fakeBrowser.windows, 'create');
+  vi.spyOn(fakeBrowser.action, 'openPopup').mockResolvedValue();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -94,13 +96,20 @@ async function openDraft(
 }
 
 async function openedWindow() {
-  const popup = (await fakeBrowser.windows.getAll()).at(-1)!;
-  const url = vi.mocked(fakeBrowser.windows.create).mock.lastCall?.[0]
-    ?.url as string;
-  const tab = await fakeBrowser.tabs.create({ windowId: popup.id, url });
-  const hash = new URL(url).hash;
-  const id = hash.slice(1);
-  const sender = { id: fakeBrowser.runtime.id, frameId: 0, tab, url };
+  const drafts =
+    await fakeBrowser.storage.session.get<Record<string, { windowId: number }>>(
+      null,
+    );
+  const [key, draft] = Object.entries(drafts).at(-1)!;
+  const id = key.split(':')[1]!;
+  const hash = `#${id}`;
+  const popup = await fakeBrowser.windows.get(draft.windowId);
+  const sender = {
+    id: fakeBrowser.runtime.id,
+    frameId: 0,
+    windowId: draft.windowId,
+    url: fakeBrowser.runtime.getURL('/popup.html'),
+  };
   return { popup, hash, id, sender };
 }
 
@@ -201,18 +210,42 @@ it('registers a link menu and always opens an opaque confirmation even with supp
     ).toHaveLength(1),
   );
   const draft = await openedWindow();
-  expect(draft.sender.url).toMatch(/\/confirmation\.html#[\da-f-]{36}$/);
-  expect(draft.sender.url).not.toContain('fixture');
+  expect(draft.hash).toMatch(/^#[\da-f-]{36}$/);
+  expect(draft.sender.url).toBe(fakeBrowser.runtime.getURL('/popup.html'));
   expect(await manager.get(draft.id, draft.sender)).toMatchObject({
     url: publicLink,
     outcome: { state: 'draft' },
   });
   expect(fixture.stages).toHaveLength(0);
-  await fakeBrowser.windows.remove(draft.popup.id!);
+  await manager.closeToolbar(draft.id, draft.sender);
   await waitFor(async () =>
     expect(await fakeBrowser.storage.session.get(null)).toEqual({}),
   );
   expect(fixture.commits).toHaveLength(0);
+});
+
+it('keeps a blocked automatic confirmation waiting in the regular toolbar popup', async () => {
+  const manager = createConfirmations();
+  const browserWindow = await fakeBrowser.windows.create({ focused: true });
+  const tab = await fakeBrowser.tabs.create({
+    windowId: browserWindow?.id,
+    active: true,
+    url: pageUrl,
+  });
+  const openPopup = vi.mocked(fakeBrowser.action.openPopup);
+  openPopup.mockRejectedValueOnce(new Error('Toolbar opening blocked'));
+  vi.mocked(fakeBrowser.windows.create).mockClear();
+
+  await manager.open({ menuItemId, editable: false, linkUrl: publicLink }, tab);
+
+  expect(openPopup).toHaveBeenCalledExactlyOnceWith({ windowId: tab.windowId });
+  expect(fakeBrowser.windows.create).not.toHaveBeenCalled();
+  const { id, sender } = await openedWindow();
+  expect(await listToolbarConfirmations(tab.windowId)).toEqual([id]);
+  expect(await manager.get(id, sender)).toMatchObject({ url: publicLink });
+  expect(await manager.get(id, { ...sender, tab })).toBeNull();
+  await manager.closeToolbar(id, sender);
+  expect(await manager.get(id, sender)).toBeNull();
 });
 
 it('saves the selected queue and per-file overrides through stage and commit', async () => {
@@ -244,7 +277,7 @@ it('saves the selected queue and per-file overrides through stage and commit', a
   expect(await fakeBrowser.storage.local.get(null)).toEqual({});
 });
 
-it('isolates concurrent windows and coalesces repeated submissions and lost replies', async () => {
+it('coalesces repeated submissions, preserves independent drafts, and recovers lost replies', async () => {
   const manager = createConfirmations();
   const fixture = daemonFixture();
   fixture.failures.stageReply = true;
@@ -258,12 +291,10 @@ it('isolates concurrent windows and coalesces repeated submissions and lost repl
     options: start,
     session: false,
   };
-  await expect(handler(message, second.sender)).resolves.toMatchObject({
+  const otherWindow = { ...first.sender, windowId: first.sender.windowId + 1 };
+  await expect(handler(message, otherWindow)).resolves.toMatchObject({
     ok: false,
   });
-  await expect(
-    handler(message, { ...first.sender, tab: second.sender.tab }),
-  ).resolves.toMatchObject({ ok: false });
   const replies = await Promise.all([
     handler(message, first.sender),
     handler(message, first.sender),
@@ -315,7 +346,7 @@ it('recovers active drafts across background suspension without staging them', a
     url: publicLink,
     outcome: { state: 'draft' },
   });
-  await fakeBrowser.windows.remove(draft.popup.id!);
+  await fakeBrowser.windows.remove(draft.popup!.id!);
   await restarted.reconcile();
   expect(await restarted.get(draft.id, draft.sender)).toBeNull();
   expect(fixture.stages).toHaveLength(0);

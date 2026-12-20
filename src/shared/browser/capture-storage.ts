@@ -6,8 +6,8 @@ import {
   importOptionsSchema,
 } from '@/shared/types/download-workflows';
 import { daemonOriginSchema } from '@/shared/types/settings';
+import { captureStoragePrefix as prefix } from './confirmation-popup';
 
-const prefix = 'arioCapture:';
 export const captureKey = (id: string) => `${prefix}${id}`;
 
 const identitySchema = z.object({
@@ -22,6 +22,7 @@ const captureBase = identitySchema.extend({
 const withHandoff = captureBase.extend({
   handoffId: confirmationIdSchema,
   suppress: z.boolean(),
+  automatic: z.literal(true).optional(),
 });
 const recordSchema = z.discriminatedUnion('phase', [
   captureBase.extend({ phase: z.enum(['pausing', 'awaiting']) }),
@@ -45,6 +46,8 @@ const draftSchema = z.object({
   session: z.boolean(),
   automatic: z.boolean(),
   windowId: z.int().nonnegative().optional(),
+  toolbar: z.literal(true).optional(),
+  queuedAt: z.number().optional(),
   outcome: z.discriminatedUnion('state', [
     z.object({ state: z.enum(['draft', 'pending', 'browser', 'recovery']) }),
     z.object({ state: z.literal('committed'), downloadId: downloadIdSchema }),

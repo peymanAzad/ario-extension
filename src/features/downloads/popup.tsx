@@ -20,6 +20,7 @@ import {
 import { writeDownload } from '@/shared/browser/messages';
 import type { DownloadLiveStatus } from '@/shared/types/daemon';
 import { ConnectionStatus } from '@/features/connection/connection-status';
+import { Confirmation } from '@/features/confirmation/confirmation';
 import { QueueEditor } from '@/features/queues/queue-editor';
 import { QueueManager } from '@/features/queues/queue-manager';
 import { useExtensionSettings } from '@/features/settings/settings-context';
@@ -58,10 +59,21 @@ type QueueView =
   | { name: 'manage' }
   | { name: 'editor'; id: number | null; fromManager: boolean };
 
-export function Popup() {
+export function Popup({
+  confirmation,
+}: {
+  confirmation?: { hash: string; onClose: () => void; onStarted?: () => void };
+} = {}) {
   const { settings, ready, loadFailed } = useExtensionSettings();
   const [showMedia, setShowMedia] = useState(false);
-  if (showMedia)
+  const [downloadStarted, setDownloadStarted] = useState(false);
+  useEffect(() => {
+    if (!downloadStarted) return;
+    const timer = window.setTimeout(() => setDownloadStarted(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [downloadStarted]);
+
+  if (showMedia && !confirmation)
     return (
       <MediaView
         enabled={ready && settings.detectMedia}
@@ -69,13 +81,34 @@ export function Popup() {
       />
     );
   return (
-    <Dashboard
-      key={settings.connection.origin}
-      origin={settings.connection.origin}
-      ready={ready}
-      loadFailed={loadFailed}
-      onMedia={() => setShowMedia(true)}
-    />
+    <>
+      <Dashboard
+        key={settings.connection.origin}
+        origin={settings.connection.origin}
+        ready={ready}
+        loadFailed={loadFailed}
+        onMedia={() => setShowMedia(true)}
+      />
+      {downloadStarted && (
+        <div className="workflow-notice" role="status">
+          Download added to Ario.
+        </div>
+      )}
+      {confirmation && (
+        <Confirmation
+          hash={confirmation.hash}
+          onClose={confirmation.onClose}
+          onStarted={
+            confirmation.onStarted &&
+            (() => {
+              setShowMedia(false);
+              setDownloadStarted(true);
+              confirmation.onStarted?.();
+            })
+          }
+        />
+      )}
+    </>
   );
 }
 
@@ -168,15 +201,25 @@ function Dashboard({
     return acting.has(id) || (status === 'Active' && pausing.get(id) === gid);
   }
 
-  async function runAction(item: DownloadLiveStatus, action?: 'openFolder') {
+  async function runAction(
+    item: DownloadLiveStatus,
+    action?: 'openFolder' | 'openFile',
+  ) {
     const { id } = item.download;
     if (unavailable || actionPending(item) || actionLocks.current.has(id))
       return;
     const expectedStatus = statusKey(item);
-    const opensFolder = action === 'openFolder';
-    if (opensFolder && !health.data?.open_download_folder) {
+    if (action && expectedStatus !== 'Completed') return;
+    if (action === 'openFolder' && !health.data?.open_download_folder) {
       setNotice({
         message: 'Update the Ario daemon to open download folders.',
+        error: true,
+      });
+      return;
+    }
+    if (action === 'openFile' && !health.data?.open_download_file) {
+      setNotice({
+        message: 'Update the Ario daemon to open downloaded files.',
         error: true,
       });
       return;
@@ -185,8 +228,8 @@ function Dashboard({
     setActing(new Set(actionLocks.current));
     setNotice(undefined);
     try {
-      if (opensFolder) {
-        await writeDownload('daemon.download.openFolder', { origin, id });
+      if (action) {
+        await writeDownload(`daemon.download.${action}`, { origin, id });
         return;
       }
       const result = await writeDownload('daemon.download.action', {
@@ -202,7 +245,7 @@ function Dashboard({
     } catch (error) {
       setNotice({ message: workflowError(error), error: true });
     } finally {
-      if (!opensFolder) {
+      if (!action) {
         await queryClient.invalidateQueries({
           queryKey: daemonKeys.origin(origin),
         });
@@ -646,6 +689,7 @@ function Dashboard({
                 unavailable: unavailable || downloads.isError,
                 pending: actionPending,
                 onAction: (item) => void runAction(item),
+                onOpenFile: (item) => void runAction(item, 'openFile'),
                 onOpenFolder: (item) => void runAction(item, 'openFolder'),
                 onDetails: (item) => {
                   setNotice(undefined);

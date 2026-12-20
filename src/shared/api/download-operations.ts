@@ -89,8 +89,15 @@ export async function runDownloadOperation(
   }
 
   const path = `/downloads/${message.id}` as const;
-  if (message.operation === 'daemon.download.openFolder') {
-    await requestDaemon(origin, `${path}/open-folder`, 'empty', {
+  if (
+    message.operation === 'daemon.download.openFolder' ||
+    message.operation === 'daemon.download.openFile'
+  ) {
+    const route =
+      message.operation === 'daemon.download.openFile'
+        ? 'open-file'
+        : 'open-folder';
+    await requestDaemon(origin, `${path}/${route}`, 'empty', {
       ...options,
       method: 'POST',
     });

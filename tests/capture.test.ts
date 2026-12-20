@@ -9,6 +9,7 @@ import {
   saveCapture,
   saveCaptureDraft,
 } from '@/shared/browser/capture-storage';
+import { listToolbarConfirmations } from '@/shared/browser/confirmation-popup';
 import { capturePermissions } from '@/shared/browser/download-observation';
 import { readSettings, updateSettings } from '@/shared/storage/settings';
 import { fineTuneSchema } from '@/shared/types/daemon';
@@ -128,6 +129,7 @@ function mockBrowser() {
   ])
     vi.spyOn(event, 'removeListener').mockImplementation(listen);
   const windows = vi.spyOn(fakeBrowser.windows, 'create');
+  const popup = vi.spyOn(fakeBrowser.action, 'openPopup').mockResolvedValue();
   const manager = createCapture();
   function make(id = 1, patch: Partial<Download> = {}) {
     const url = `${site}/${id}.pdf`;
@@ -209,17 +211,13 @@ function mockBrowser() {
       statusLine: '200 OK',
     });
   }
-  async function opened() {
-    const url = windows.mock.lastCall![0]!.url as string;
-    const id = new URL(url).hash.slice(1);
-    const window = (await fakeBrowser.windows.getAll()).at(-1)!;
-    const tab = await fakeBrowser.tabs.create({ windowId: window.id, url });
+  async function opened(id?: string) {
+    const waiting = await listToolbarConfirmations();
     return {
-      id,
+      id: id ?? waiting.at(-1)!,
       sender: {
         id: fakeBrowser.runtime.id,
-        url,
-        tab,
+        url: fakeBrowser.runtime.getURL('/popup.html'),
       },
     };
   }
@@ -236,6 +234,7 @@ function mockBrowser() {
     observe,
     opened,
     pause,
+    popup,
     resume,
     windows,
     erase,
@@ -320,18 +319,15 @@ describe.each(['chrome', 'firefox'])('%s capture', (target) => {
     b.observe(item);
     b.created.mock.lastCall![0](item);
     await b.manager.intercept(item);
-    await vi.waitFor(() => expect(b.windows).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(b.popup).toHaveBeenCalledTimes(1));
+    expect(b.windows).not.toHaveBeenCalled();
     const { id, sender } = await b.opened();
     expect((await b.manager.get(id, sender))?.capture).toMatchObject({
       options: start,
       fileName: 'Quarterly report.pdf',
     });
-    expect(
-      await b.manager.get(id, {
-        ...sender,
-        tab: { ...sender.tab, windowId: 99 },
-      }),
-    ).toBeNull();
+    const otherWindow = { ...sender, windowId: 99 };
+    expect(await b.manager.get(id, otherWindow)).toBeNull();
     daemon.behavior.offlineCommit = true;
     expect(
       await b.manager.submit(
@@ -391,6 +387,7 @@ describe.each(['chrome', 'firefox'])('%s capture', (target) => {
     daemon.behavior.loseStage = true;
     await b.manager.intercept(item);
     expect(b.windows).not.toHaveBeenCalled();
+    expect(b.popup).not.toHaveBeenCalled();
     expect(daemon.calls.stages).toEqual([
       {
         ...start,
@@ -512,25 +509,22 @@ describe.each(['chrome', 'firefox'])('%s capture', (target) => {
     expect((await readSettings()).capture.enabled).toBe(true);
     expect(b.created).not.toHaveBeenCalled();
     await b.manager.setEnabled(true);
-    b.windows
-      .mockRejectedValueOnce(new Error('Can’t open window'))
-      .mockRejectedValueOnce(new Error('Can’t open window'));
+    b.popup.mockRejectedValue(new Error('Can’t open toolbar popup'));
     const files = [b.make(1), b.make(2)];
     for (const item of files) b.observe(item);
     await Promise.all(files.map((item) => b.manager.intercept(item)));
-    const [one, two] = await b.manager.list();
-    expect(one?.state).toBe('confirmation');
-    expect(two?.state).toBe('confirmation');
+    const [one, two] = await listToolbarConfirmations();
+    expect(one).toBeDefined();
+    expect(two).toBeDefined();
+    expect(b.windows).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(b.badge).toHaveBeenCalledWith({ text: '2' }));
-    await b.manager.reopen(one!.id);
-    const { id, sender } = await b.opened();
+    const { id, sender } = await b.opened(one);
     expect(await b.manager.get(id, sender)).toMatchObject({
       outcome: { state: 'draft' },
     });
-    await fakeBrowser.windows.remove(sender.tab.windowId);
-    await createCapture().reconcile();
+    await b.manager.closeToolbar(id, sender);
     expect(b.resume).toHaveBeenCalledTimes(1);
-    expect((await b.manager.list()).map(({ id }) => id)).toEqual([two!.id]);
+    expect(await listToolbarConfirmations()).toEqual([two]);
     b.granted.mockImplementation(
       async (permissions) =>
         !permissions?.permissions?.includes(

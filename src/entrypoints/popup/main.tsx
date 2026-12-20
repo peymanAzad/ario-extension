@@ -1,4 +1,4 @@
-import { Popup } from '@/features/downloads/popup';
 import { mountExtensionPage } from '@/shared/ui/extension-page';
+import { Toolbar } from './toolbar';
 
-mountExtensionPage(<Popup />);
+mountExtensionPage(<Toolbar />);

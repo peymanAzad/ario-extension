@@ -28,14 +28,20 @@ import {
   sessionHostPattern,
   sessionSource,
 } from './browser-session';
+import {
+  confirmationStoragePrefix as storagePrefix,
+  confirmationWindow,
+  openToolbarPopup,
+  ownsConfirmation,
+} from './confirmation-popup';
 
 const menuId = 'ario-download-link';
-const confirmationPage = '/confirmation.html';
-const storagePrefix = 'arioConfirmation:';
 const storageKey = (id: string) => `${storagePrefix}${id}`;
 
 const draftSchema = z.object({
   windowId: z.int().nonnegative(),
+  toolbar: z.literal(true).optional(),
+  queuedAt: z.number().optional(),
   origin: daemonOriginSchema,
   url: z.string(),
   source: z
@@ -83,39 +89,27 @@ export function createConfirmations() {
   const opening = new Map<string, Promise<void>>();
   const submitting = new Map<string, Promise<ConfirmationOutcome>>();
 
-  function windowUrl(id: string) {
-    return `${browser.runtime.getURL(confirmationPage)}#${id}`;
-  }
-
   async function openDraft(
     draft: Pick<Draft, 'url' | 'source' | 'media'>,
-    incognito?: boolean,
+    windowId?: number,
+    popup?: Promise<void>,
   ) {
     const id = crypto.randomUUID();
     const start = async () => {
-      const { connection } = await readSettings();
-      const popup = await browser.windows.create({
-        type: 'popup',
-        url: windowUrl(id),
-        focused: true,
-        width: 500,
-        height: 565,
-        ...(incognito && { incognito: true }),
-      });
-      if (popup?.id === undefined)
+      const targetWindow = windowId ?? (await confirmationWindow());
+      if (targetWindow === undefined)
         throw confirmationError('Could not open download confirmation.');
-      try {
-        await browser.storage.session.set({
-          [storageKey(id)]: {
-            ...draft,
-            windowId: popup.id,
-            origin: connection.origin,
-          } satisfies Draft,
-        });
-      } catch (error) {
-        await browser.windows.remove(popup.id).catch(() => {});
-        throw error;
-      }
+      const { connection } = await readSettings();
+      await browser.storage.session.set({
+        [storageKey(id)]: {
+          ...draft,
+          windowId: targetWindow,
+          toolbar: true,
+          queuedAt: Date.now(),
+          origin: connection.origin,
+        } satisfies Draft,
+      });
+      await (popup ?? openToolbarPopup(targetWindow));
     };
     const opened = start();
     opening.set(id, opened);
@@ -130,13 +124,19 @@ export function createConfirmations() {
     info: Browser.contextMenus.OnClickData,
     tab?: Browser.tabs.Tab,
   ) {
-    if (info.menuItemId !== menuId) return;
+    if (info.menuItemId !== menuId || tab?.incognito) return;
     const link = handoffLink(info.linkUrl);
-    if (link)
+    if (link) {
+      const windowId = tab?.windowId;
+      // Call before any awaits so Firefox can use the context menu gesture.
+      const popup =
+        windowId === undefined ? undefined : openToolbarPopup(windowId);
       await openDraft(
         { url: link.href, source: sessionSource(link, info, tab) },
-        tab?.incognito,
+        windowId,
+        popup,
       );
+    }
   }
 
   async function openMedia(url: string) {
@@ -149,15 +149,19 @@ export function createConfirmations() {
     id: string,
     sender: Browser.runtime.MessageSender,
   ) {
-    if (
-      (sender.url !== windowUrl(id) &&
-        sender.url !== browser.runtime.getURL(confirmationPage)) ||
-      sender.tab?.windowId === undefined
-    )
-      return undefined;
     await opening.get(id);
     const draft = await readDraft(id);
-    return draft?.windowId === sender.tab.windowId ? draft : undefined;
+    return draft && ownsConfirmation(id, draft, sender) ? draft : undefined;
+  }
+
+  async function closeToolbar(
+    id: string,
+    sender: Browser.runtime.MessageSender,
+  ) {
+    const draft = await getOwnedDraft(id, sender);
+    if (!draft?.toolbar) return;
+    await submitting.get(id)?.catch(() => undefined);
+    await browser.storage.session.remove(storageKey(id));
   }
 
   function run(id: string, operation: () => Promise<ConfirmationOutcome>) {
@@ -366,6 +370,8 @@ export function createConfirmations() {
     await Promise.all(
       Object.entries(drafts).map(async ([key, value]) => {
         if (!key.startsWith(storagePrefix)) return;
+        const id = key.slice(storagePrefix.length);
+        if (opening.has(id)) return;
         const draft = draftSchema.safeParse(value).data;
         if (!draft) return;
         if (
@@ -374,9 +380,7 @@ export function createConfirmations() {
             : draft.windowId !== windowId
         )
           return;
-        await submitting
-          .get(key.slice(storagePrefix.length))
-          ?.catch(() => undefined);
+        await submitting.get(id)?.catch(() => undefined);
         await browser.storage.session.remove(key);
       }),
     );
@@ -431,6 +435,7 @@ export function createConfirmations() {
     get,
     check,
     submit,
+    closeToolbar,
     reconcile,
     discardClosedDrafts,
   };

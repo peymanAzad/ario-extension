@@ -76,7 +76,9 @@ try {
   await popup.getByRole('button', { name: 'Open settings' }).click();
   const options = await optionsOpened;
   options.setDefaultTimeout(10_000);
-  await options.getByRole('heading', { name: 'Settings' }).waitFor();
+  await options
+    .getByRole('heading', { name: 'Settings', exact: true })
+    .waitFor();
   assert.equal(options.url(), `${origin}/options.html`);
   await options.waitForFunction(
     () => !document.querySelector('fieldset').disabled,
@@ -349,7 +351,9 @@ try {
     await confirmation.getByRole('button', { name: 'Start now' }).click();
     await confirmation.getByText('Added to Ario.').waitFor();
     await verifyTransfer(daemon, link);
-    await confirmation.getByRole('button', { name: 'Close' }).click();
+    await confirmation
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
   }
 
   if (daemon.fixture) {
@@ -361,7 +365,7 @@ try {
     const confirmation = await opened;
     confirmation.setDefaultTimeout(10_000);
     await confirmation.setViewportSize({ width: 500, height: 565 });
-    const card = confirmation.getByRole('region', {
+    const card = confirmation.getByRole('dialog', {
       name: 'Download with Ario',
     });
     const cardColor = () =>
@@ -389,7 +393,9 @@ try {
     await confirmation.getByRole('button', { name: 'Save for later' }).click();
     await confirmation.getByText('Added to Ario.').waitFor();
     const closed = confirmation.waitForEvent('close');
-    await confirmation.getByRole('button', { name: 'Close' }).click();
+    await confirmation
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
     await closed;
     const source = await context.newPage();
     const pageUrl = `${daemon.origin}/browser-handoff-fixture`;
@@ -432,8 +438,62 @@ try {
         session: { cookie: 'ario_fixture=allowed' },
       },
     );
-    await privateConfirmation.getByRole('button', { name: 'Close' }).click();
+    await privateConfirmation
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
   }
+
+  const waitForToolbarDialog = () =>
+    options.waitForFunction(() =>
+      globalThis.chrome.extension
+        .getViews({ type: 'popup' })
+        .some(
+          (view) =>
+            view.location.pathname === '/popup.html' &&
+            view.document.querySelector('h1')?.textContent === 'Downloads' &&
+            view.document.querySelector('[role="dialog"] h2')?.textContent ===
+              'Download with Ario' &&
+            view.document.querySelector(
+              '[role="dialog"] button[type="submit"]:enabled',
+            ),
+        ),
+    );
+  const clickToolbarButton = (label) =>
+    options.evaluate((label) => {
+      const [view] = globalThis.chrome.extension.getViews({ type: 'popup' });
+      [...view.document.querySelectorAll('[role="dialog"] button')]
+        .find((button) => button.textContent.trim() === label)
+        .click();
+    }, label);
+  const waitForToolbarText = (text) =>
+    options.waitForFunction(
+      (text) =>
+        globalThis.chrome.extension
+          .getViews({ type: 'popup' })
+          .some(({ document }) =>
+            document
+              .querySelector('[role="dialog"]')
+              ?.textContent.includes(text),
+          ),
+      text,
+    );
+  const closeToolbar = () =>
+    options.evaluate(() =>
+      globalThis.chrome.extension.getViews({ type: 'popup' })[0].close(),
+    );
+  const waitForStartedDashboard = () =>
+    options.waitForFunction(() =>
+      globalThis.chrome.extension
+        .getViews({ type: 'popup' })
+        .some(
+          ({ document }) =>
+            document.querySelector('h1')?.textContent === 'Downloads' &&
+            !document.querySelector('[role="dialog"]') &&
+            [...document.querySelectorAll('[role="status"]')].some(
+              (status) => status.textContent === 'Download added to Ario.',
+            ),
+        ),
+    );
 
   if (daemon.fixture || daemon.handoff) {
     const source = await context.newPage();
@@ -454,23 +514,47 @@ try {
       `${daemon.sourceOrigin ?? daemon.origin}/capture-fixture`,
     );
 
-    const captureWindow = async (link) => {
-      const opened = context.waitForEvent('page', { timeout: 7000 });
+    const openToolbarCapture = async (link) => {
+      await source.bringToFront();
       await source.locator(link).click();
-      const confirmation = await opened;
-      await confirmation
-        .getByText('Browser download', { exact: true })
-        .waitFor();
-      return confirmation;
+      await waitForToolbarDialog();
     };
-    const kept = await captureWindow('#capture-keep');
-    await kept.getByRole('button', { name: 'Keep in browser' }).click();
-    await kept
-      .getByText('The download is continuing in your browser.')
-      .waitFor();
-    await kept.getByRole('button', { name: 'Close' }).click();
-    const closedCapture = await captureWindow('#capture-close');
-    await closedCapture.close();
+    await openToolbarCapture('#capture-keep');
+    await clickToolbarButton('Keep in browser');
+    await waitForToolbarText('The download is continuing in your browser.');
+    await clickToolbarButton('Close');
+    await closeToolbar();
+
+    // If the action cannot open automatically, the badge leads back to the same pending dialog.
+    const setActionEnabled = (enabled) =>
+      worker.evaluate(
+        async ({ url, enabled }) => {
+          const [tab] = await globalThis.chrome.tabs.query({ url });
+          await globalThis.chrome.action[enabled ? 'enable' : 'disable'](
+            tab.id,
+          );
+        },
+        { url: source.url(), enabled },
+      );
+    await setActionEnabled(false);
+    await source.bringToFront();
+    await source.locator('#capture-close').click();
+    await options.waitForFunction(async () =>
+      Boolean(await globalThis.chrome.action.getBadgeText({})),
+    );
+    assert.equal(
+      await options.evaluate(
+        async () =>
+          (await globalThis.chrome.windows.getAll({ windowTypes: ['popup'] }))
+            .length,
+      ),
+      0,
+    );
+    await setActionEnabled(true);
+    await worker.evaluate(() => globalThis.chrome.action.openPopup());
+    await waitForToolbarDialog();
+    await closeToolbar();
+
     if (daemon.handoff) {
       await captureOptions.waitForFunction(async () => {
         const downloads = await globalThis.chrome.downloads.search({
@@ -480,11 +564,11 @@ try {
           downloads.some(({ url }) => url.endsWith(`/capture-files/${file}`)),
         );
       });
-      const captured = await captureWindow('#capture-live');
-      await captured.getByRole('button', { name: 'Start now' }).click();
-      await captured.getByText('Added to Ario.').waitFor();
+      await openToolbarCapture('#capture-live');
+      await clickToolbarButton('Start now');
+      await waitForStartedDashboard();
       await verifyTransfer(daemon, `${daemon.sourceOrigin}/capture-files/live`);
-      await captured.getByRole('button', { name: 'Close' }).click();
+      await closeToolbar();
       await captureOptions.waitForFunction(async () => {
         const downloads = await globalThis.chrome.downloads.search({
           state: 'interrupted',
@@ -495,16 +579,19 @@ try {
         );
       });
     } else {
-      const asked = await captureWindow('#capture-ask');
-      await asked.setViewportSize({ width: 500, height: 600 });
-      await asked.screenshot({ path: 'test-results/capture-chrome-dark.png' });
-      await asked.getByLabel('Queue', { exact: true }).selectOption('2');
-      await asked
-        .getByRole('checkbox', { name: /Don’t show me again/ })
-        .check();
-      await asked.getByRole('button', { name: 'Save for later' }).click();
-      await asked.getByText('Added to Ario.').waitFor({ timeout: 10_000 });
-      await asked.getByRole('button', { name: 'Close' }).click();
+      await openToolbarCapture('#capture-ask');
+      await options.evaluate(() => {
+        const [view] = globalThis.chrome.extension.getViews({ type: 'popup' });
+        const queue = view.document.querySelector('#confirmation-queue');
+        queue.value = '2';
+        queue.dispatchEvent(new view.Event('change', { bubbles: true }));
+        view.document
+          .querySelector('[role="dialog"] input[type="checkbox"]')
+          .click();
+      });
+      await clickToolbarButton('Start now');
+      await waitForStartedDashboard();
+      await closeToolbar();
       assert.equal(
         await captureOptions
           .getByRole('switch', { name: 'Ask before downloading' })
@@ -519,6 +606,17 @@ try {
           document.querySelector('[aria-label="Use browser session"]').checked,
       );
       await source.locator('#capture-automatic').click();
+      await captureOptions.waitForFunction(
+        async () =>
+          (await globalThis.chrome.action.getTitle({})) ===
+          'Ario — Download added',
+      );
+      assert.equal(
+        await captureOptions.evaluate(
+          () => globalThis.chrome.extension.getViews({ type: 'popup' }).length,
+        ),
+        0,
+      );
       for (
         let attempt = 0;
         attempt < 70 && daemon.captureHandoffs()[1]?.state !== 'committed';
@@ -538,7 +636,7 @@ try {
           [
             `${daemon.origin}/capture-files/ask`,
             2,
-            false,
+            true,
             undefined,
             'committed',
           ],
@@ -572,6 +670,15 @@ try {
         );
       });
       assert.equal(daemon.captureHandoffs().length, 2);
+      await captureOptions.waitForFunction(
+        async () =>
+          (await globalThis.chrome.action.getTitle({})) ===
+          'Ario — Downloading',
+      );
+      daemon.setActiveDownloads(0);
+      await captureOptions.waitForFunction(
+        async () => (await globalThis.chrome.action.getTitle({})) === 'Ario',
+      );
     }
     await enable.click();
     await captureOptions.waitForFunction(
@@ -618,19 +725,18 @@ try {
       .getByRole('button', { name: 'Download media-redirect' })
       .waitFor();
 
-    const fromPopup = context.waitForEvent('page');
     await audio.evaluate((button) => button.click());
-    const first = await fromPopup;
-    await first.getByRole('button', { name: 'Start now' }).click();
-    await first.getByText('Added to Ario.').waitFor();
-    await first.getByRole('button', { name: 'Close' }).click();
+    await waitForToolbarDialog();
+    await clickToolbarButton('Start now');
+    await waitForStartedDashboard();
+    await closeToolbar();
 
-    const fromPlayer = context.waitForEvent('page');
     await embedded.click();
-    const second = await fromPlayer;
-    await second.getByRole('button', { name: 'Save for later' }).click();
-    await second.getByText('Added to Ario.').waitFor();
-    await second.getByRole('button', { name: 'Close' }).click();
+    await waitForToolbarDialog();
+    await clickToolbarButton('Save for later');
+    await waitForToolbarText('Added to Ario.');
+    await clickToolbarButton('Close');
+    await closeToolbar();
     assert.deepEqual(
       daemon.mediaAdds.map(({ inputs, start_immediately }) => [
         inputs[0].Url,

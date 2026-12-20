@@ -1,14 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, CircleCheck, File, Magnet } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatBytes } from '@/features/downloads/dashboard-model';
+import { WorkflowDialog } from '@/features/downloads/workflow-dialog';
 import { browser } from 'wxt/browser';
 import {
   FineTuneFields,
   fineTuneInput,
   parseFineTune,
 } from '@/features/downloads/fine-tune-fields';
-import { useBrowserCapabilities, useQueues } from '@/shared/api/queries';
+import {
+  daemonKeys,
+  useBrowserCapabilities,
+  useQueues,
+} from '@/shared/api/queries';
 import { sessionPermissions } from '@/shared/browser/browser-session';
 import {
   checkConfirmation,
@@ -28,10 +33,9 @@ import type { ImportOptions } from '@/shared/types/download-workflows';
 import { mainQueueId } from '@/shared/types/queue-workflows';
 import { mediaFileName } from '@/shared/types/media';
 import { Button } from '@/shared/ui/button';
-import { Brand } from '@/shared/ui/shell';
-
 const confirmationKey = (id: string) => ['confirmation', id] as const;
-const closeWindow = () => window.close();
+const title = 'Download with Ario';
+const description = 'Choose where this download goes.';
 
 function linkName(url: URL) {
   if (url.protocol === 'magnet:')
@@ -41,8 +45,12 @@ function linkName(url: URL) {
 
 export function Confirmation({
   hash = window.location.hash,
+  onClose = () => window.close(),
+  onStarted,
 }: {
   hash?: string;
+  onClose?: () => void;
+  onStarted?: () => void;
 }) {
   const id = confirmationIdSchema.safeParse(hash.slice(1)).data;
   const draft = useQuery({
@@ -54,55 +62,51 @@ export function Confirmation({
     refetchInterval: ({ state }) => (state.data?.capture ? 1000 : false),
   });
 
+  if (draft.data)
+    return (
+      <ConfirmationForm
+        key={draft.data.id}
+        draft={draft.data}
+        onClose={onClose}
+        onStarted={onStarted}
+      />
+    );
+
   return (
-    <main className="grid min-h-dvh place-items-center bg-muted p-3 sm:p-6">
-      <section
-        aria-labelledby="confirmation-title"
-        className="w-full min-w-0 max-w-[450px] rounded-xl border border-border bg-background p-5 shadow-sm shadow-shadow/15 sm:p-6"
+    <WorkflowDialog title={title} description={description} onClose={onClose}>
+      <p
+        className="text-xs text-muted-foreground"
+        role={draft.isError ? 'alert' : 'status'}
       >
-        <div className="mb-6 flex items-center justify-between gap-3">
-          <Brand />
-          <span className="rounded-md border border-border px-2 py-1 text-[10px] text-muted-foreground">
-            {draft.data?.media
-              ? 'Media'
-              : draft.data?.capture
-                ? 'Browser download'
-                : 'Browser link'}
-          </span>
-        </div>
-        <h1 id="confirmation-title">Download with Ario</h1>
-        {draft.data ? (
-          <ConfirmationForm key={draft.data.id} draft={draft.data} />
-        ) : (
-          <>
-            <p
-              className="mt-2 text-xs text-muted-foreground"
-              role={draft.isError ? 'alert' : 'status'}
-            >
-              {id && draft.isPending
-                ? 'Opening download confirmation…'
-                : draft.isError
-                  ? draft.error.message
-                  : 'This confirmation has expired. Open a new one from the browser.'}
-            </p>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={closeWindow}>
-                Back to browser
-              </Button>
-              {draft.isError && (
-                <Button type="button" onClick={() => void draft.refetch()}>
-                  Try again
-                </Button>
-              )}
-            </div>
-          </>
+        {id && draft.isPending
+          ? 'Opening download confirmation…'
+          : draft.isError
+            ? draft.error.message
+            : 'This confirmation has expired. Open a new one from the browser.'}
+      </p>
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Back to browser
+        </Button>
+        {draft.isError && (
+          <Button type="button" onClick={() => void draft.refetch()}>
+            Try again
+          </Button>
         )}
-      </section>
-    </main>
+      </div>
+    </WorkflowDialog>
   );
 }
 
-function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
+function ConfirmationForm({
+  draft,
+  onClose,
+  onStarted,
+}: {
+  draft: ConfirmationDraft;
+  onClose: () => void;
+  onStarted?: () => void;
+}) {
   const { id, origin, outcome, sessionHost, capture, media } = draft;
   const queryClient = useQueryClient();
   const capabilities = useBrowserCapabilities(
@@ -116,6 +120,7 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
     capture?.options.finetune_override != null,
   );
   const [suppress, setSuppress] = useState(false);
+  const [startRequested, setStartRequested] = useState(false);
   const [fields, setFields] = useState(() =>
     fineTuneInput(
       capture?.options.finetune_override ?? fineTuneSchema.parse({}),
@@ -159,6 +164,12 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
       void queryClient.invalidateQueries({ queryKey: confirmationKey(id) }),
   });
 
+  useEffect(() => {
+    if (outcome.state !== 'committed') return;
+    void queryClient.invalidateQueries({ queryKey: daemonKeys.origin(origin) });
+    if (startRequested) onStarted?.();
+  }, [outcome.state, origin, queryClient, startRequested, onStarted]);
+
   async function toggleSession(enabled: boolean) {
     if (!enabled || !sessionHost) {
       setSession('off');
@@ -174,6 +185,7 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
   function send(startImmediately: boolean) {
     if (!queueId || (override && !fineTune.success) || submission.isPending)
       return;
+    setStartRequested(startImmediately);
     submission.mutate({
       queue_id: queueId,
       finetune_override: override && fineTune.success ? fineTune.data : null,
@@ -186,13 +198,13 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
     (!media && capabilities.isFetching) || (supported && queues.isPending);
 
   return (
-    <>
-      {outcome.state === 'draft' && (
-        <p className="mt-1 text-xs text-muted-foreground">
-          Choose where this download goes.
-        </p>
-      )}
-      <div className="my-4 flex items-center gap-3 border-y border-border py-4">
+    <WorkflowDialog
+      title={title}
+      description={description}
+      busy={submission.isPending}
+      onClose={onClose}
+    >
+      <div className="mb-4 flex items-center gap-3 border-y border-border py-4">
         <span className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-muted text-muted-foreground">
           <FileIcon size={17} aria-hidden="true" />
         </span>
@@ -236,7 +248,7 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
               : 'The download is continuing in your browser.'}
           </p>
           <div className="mt-6 flex justify-end">
-            <Button type="button" onClick={closeWindow}>
+            <Button type="button" onClick={onClose}>
               Close
             </Button>
           </div>
@@ -248,7 +260,7 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
             Added to Ario.
           </p>
           <div className="mt-6 flex justify-end">
-            <Button type="button" onClick={closeWindow}>
+            <Button type="button" onClick={onClose}>
               Close
             </Button>
           </div>
@@ -260,7 +272,7 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
             Downloads before trying again.
           </p>
           <div className="mt-6 flex justify-end">
-            <Button type="button" onClick={closeWindow}>
+            <Button type="button" onClick={onClose}>
               Close
             </Button>
           </div>
@@ -272,7 +284,12 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
             trying again.
           </p>
           <div className="mt-6 flex flex-wrap justify-between gap-2">
-            <Button type="button" variant="ghost" onClick={closeWindow}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onClose}
+              disabled={submission.isPending}
+            >
               {capture ? 'Close' : 'Back to browser'}
             </Button>
             <Button
@@ -405,7 +422,8 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
                   <span>
                     Don’t show me again
                     <span className="mt-1 block text-[11px] text-muted-foreground">
-                      Future captures use your defaults in Settings.
+                      Future captures use your defaults in Settings. Pin Ario to
+                      see when downloads are added.
                     </span>
                   </span>
                 </label>
@@ -419,9 +437,7 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
               variant="ghost"
               className="px-0"
               disabled={submission.isPending}
-              onClick={() =>
-                capture ? submission.mutate('keep') : closeWindow()
-              }
+              onClick={() => (capture ? submission.mutate('keep') : onClose())}
             >
               {capture ? 'Keep in browser' : 'Back to browser'}
             </Button>
@@ -482,6 +498,6 @@ function ConfirmationForm({ draft }: { draft: ConfirmationDraft }) {
           </div>
         </form>
       )}
-    </>
+    </WorkflowDialog>
   );
 }

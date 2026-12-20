@@ -370,6 +370,9 @@ export async function startTestDaemon() {
     setProgress(percent) {
       progress = Math.ceil((percent * 1048576) / 100);
     },
+    setActiveDownloads(count) {
+      health.active_downloads = count;
+    },
     downloadRequests() {
       return counts.get('/downloads') ?? 0;
     },
