@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 // Extension builds use the generated PNGs and do not require a browser.
 const css = await readFile(new URL('icon.css', import.meta.url), 'utf8');
 const frames = [
+  { name: 'idle', glow: 0, pulse: 0 },
   { name: 'glow-low', glow: 95, pulse: 0 },
   { name: 'glow-mid', glow: 185, pulse: 0 },
   { name: 'active', glow: 280, pulse: 0 },
@@ -26,10 +27,10 @@ try {
           <stop offset="100%" stop-color="#60d99b" stop-opacity="0" />
         </radialGradient>
       </defs>
-      <rect class="tile" x="1.75" y="1.75" width="12.5" height="12.5" rx="3.5" />
-      <ellipse class="halo" cx="8" cy="7.3" rx="5.8" ry="5.1" fill="url(#green)" />
-      <path class="arrow" d="M8 4.85v4.65m-2.25-2.25L8 9.5l2.25-2.25" />
-      <path class="tray" d="M5.35 11.05h5.3" />
+      <rect class="tile" x="0.1" y="0.1" width="15.8" height="15.8" rx="4.4" />
+      <ellipse class="halo" cx="8" cy="7" rx="7.3" ry="6.4" fill="url(#green)" />
+      <path class="arrow" d="M8 3.5v6.25m-3.25-3.25L8 9.75l3.25-3.25" />
+      <path class="tray" d="M4.25 12.5h7.5" />
     </svg>
   `);
   for (const size of [16, 32]) {
@@ -43,14 +44,11 @@ try {
         },
         { glow, pulse },
       );
+      const file =
+        name === 'idle' ? `${size}.png` : `toolbar-${name}-${size}.png`;
       await page.screenshot({
         omitBackground: true,
-        path: fileURLToPath(
-          new URL(
-            `../public/icon/toolbar-${name}-${size}.png`,
-            import.meta.url,
-          ),
-        ),
+        path: fileURLToPath(new URL(`../public/icon/${file}`, import.meta.url)),
       });
     }
   }

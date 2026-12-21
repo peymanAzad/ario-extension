@@ -22,13 +22,13 @@ svg {
 .tray {
   fill: none;
   stroke: #207559;
-  stroke-width: 0.88;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .arrow {
-  transform-origin: 8px 7px;
+  transform-origin: 8px 9.75px;
   animation: received 460ms ease-out both paused;
 }
 
@@ -42,21 +42,21 @@ svg {
   0%,
   100% {
     transform: scale(1);
-    stroke-width: 0.88;
+    stroke-width: 1.5;
     stroke: #207559;
     filter: none;
   }
 
   36% {
     transform: scale(1.22);
-    stroke-width: 1.38;
+    stroke-width: 1.8;
     stroke: #126145;
     filter: drop-shadow(0 0 1px #65e5a1);
   }
 
   70% {
     transform: scale(1.1);
-    stroke-width: 1.11;
+    stroke-width: 1.65;
     stroke: #176c4e;
     filter: drop-shadow(0 0 0.5px #65e5a1);
   }
