@@ -240,6 +240,12 @@ export function createCapture(
     const outcome = await finish(id, { state: 'committed', downloadId });
     await removeCapture(id);
     onCommitted(record.automatic === true);
+    // Automatic captures skip the confirmation, not the Downloads popup.
+    // Opening the UI is best effort and must not affect the committed handoff.
+    if (record.automatic) {
+      const windowId = await confirmationWindow().catch(ignore);
+      if (windowId !== undefined) await openToolbarPopup(windowId);
+    }
     return outcome;
   }
 

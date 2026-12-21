@@ -611,12 +611,16 @@ try {
           (await globalThis.chrome.action.getTitle({})) ===
           'Ario — Download added',
       );
-      assert.equal(
-        await captureOptions.evaluate(
-          () => globalThis.chrome.extension.getViews({ type: 'popup' }).length,
-        ),
-        0,
+      await captureOptions.waitForFunction(() =>
+        globalThis.chrome.extension
+          .getViews({ type: 'popup' })
+          .some(
+            ({ document }) =>
+              document.querySelector('h1')?.textContent === 'Downloads' &&
+              !document.querySelector('[role="dialog"]'),
+          ),
       );
+      await closeToolbar();
       for (
         let attempt = 0;
         attempt < 70 && daemon.captureHandoffs()[1]?.state !== 'committed';

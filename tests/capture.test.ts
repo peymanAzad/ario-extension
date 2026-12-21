@@ -359,6 +359,21 @@ describe.each(['chrome', 'firefox'])('%s capture', (target) => {
     });
     expect(b.erase).not.toHaveBeenCalled();
     expect(await listCaptures()).toEqual([]);
+    expect(b.popup).toHaveBeenCalledTimes(1);
+    await restarted.closeToolbar(id, sender);
+
+    b.popup.mockClear();
+    const next = b.make(2);
+    b.observe(next);
+    await b.manager.intercept(next);
+    const [window] = await fakeBrowser.windows.getAll({
+      windowTypes: ['normal'],
+    });
+    expect(b.popup).toHaveBeenCalledExactlyOnceWith({
+      windowId: window.id,
+    });
+    expect(await listToolbarConfirmations()).toEqual([]);
+    expect(await listCaptures()).toEqual([]);
   });
 
   it('uses configured automatic settings and passes observed cookies and the exact final signed URL', async () => {
@@ -387,7 +402,8 @@ describe.each(['chrome', 'firefox'])('%s capture', (target) => {
     daemon.behavior.loseStage = true;
     await b.manager.intercept(item);
     expect(b.windows).not.toHaveBeenCalled();
-    expect(b.popup).not.toHaveBeenCalled();
+    expect(b.popup).toHaveBeenCalledTimes(1);
+    expect(await listToolbarConfirmations()).toEqual([]);
     expect(daemon.calls.stages).toEqual([
       {
         ...start,
@@ -410,6 +426,30 @@ describe.each(['chrome', 'firefox'])('%s capture', (target) => {
     expect(
       JSON.stringify(await fakeBrowser.storage.session.get(null)),
     ).not.toContain('fixture=applicable');
+  });
+
+  it('opens the main popup only after an automatic handoff commits and tolerates a blocked popup', async () => {
+    const b = mockBrowser();
+    const daemon = mockDaemon(b.events);
+    await b.manager.setEnabled(true);
+    await b.manager.savePreferences({ askBeforeDownloading: false });
+    const item = b.make();
+    b.observe(item);
+    daemon.behavior.offlineCommit = true;
+    await b.manager.intercept(item);
+    expect(b.popup).not.toHaveBeenCalled();
+    expect((await listCaptures())[0]?.record.phase).toBe('commit');
+
+    daemon.behavior.offlineCommit = false;
+    b.popup.mockRejectedValueOnce(new Error('Popup blocked'));
+    const restarted = createCapture();
+    await restarted.reconcile();
+    await restarted.reconcile();
+    expect(b.popup).toHaveBeenCalledTimes(1);
+    expect([...daemon.states.values()]).toEqual(['committed']);
+    expect(b.resume).not.toHaveBeenCalled();
+    expect(await listCaptures()).toEqual([]);
+    expect(await listToolbarConfirmations()).toEqual([]);
   });
 
   it('asks when the configured queue is missing and restores the original on disable', async () => {
