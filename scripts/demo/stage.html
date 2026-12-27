@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Alpine Atlas</title>
+    <style>
+      @font-face {
+        font-family: Inter;
+        src: url(/inter.woff2);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #112825;
+        color: #f5fff7;
+        font: 14px Inter;
+      }
+      header {
+        height: 52px;
+        background: #1a2224;
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        gap: 18px;
+        color: #c5cfcc;
+      }
+      header svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        width: 18px;
+        height: 18px;
+      }
+      .address {
+        flex: 1;
+        background: #0f1517;
+        padding: 8px 14px;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        border-radius: 22px;
+        font-size: 13px;
+      }
+      .address svg {
+        width: 15px;
+        height: 15px;
+      }
+      .address span {
+        color: #93a4a2;
+      }
+      #icon {
+        padding: 7px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+      }
+      #icon img {
+        width: 21px;
+      }
+      .popup-open #icon {
+        background: #374a47;
+      }
+      main {
+        position: relative;
+        text-align: center;
+      }
+      #land {
+        width: 100%;
+        height: 608px;
+        display: block;
+      }
+      article {
+        position: absolute;
+        width: 100%;
+        top: 308px;
+      }
+      h1 {
+        font-size: 64px;
+        letter-spacing: -3.5px;
+        font-weight: 650;
+        margin: 10px 0 6px;
+      }
+      small {
+        font-size: 12px;
+        letter-spacing: 4px;
+        color: #b1e6cd;
+        font-weight: 650;
+      }
+      p {
+        margin: 0 0 29px;
+        color: #d0e6dc;
+        font-size: 16px;
+      }
+      button {
+        color: #133629;
+        border: 0;
+        border-radius: 11px;
+        background: #a5eacb;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 15px 23px;
+        font: 650 16px Inter;
+        letter-spacing: -0.3px;
+        box-shadow: 0 4px 12px #081d1c55;
+      }
+      button:hover {
+        background: #cbffe6;
+      }
+      button:active {
+        transform: translateY(2px);
+      }
+      iframe {
+        position: absolute;
+        top: 53px;
+        right: 53px;
+        width: 780px;
+        height: 580px;
+        border: 0;
+        border-radius: 12px;
+        box-shadow:
+          0 9px 45px #06120fa0,
+          0 0 0 1px #ffffff18;
+        visibility: hidden;
+      }
+      .popup-open iframe {
+        visibility: visible;
+      }
+      #mouse,
+      #halo {
+        will-change: transform;
+      }
+      #mouse {
+        width: 25px;
+        height: 30px;
+        position: absolute;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 2px #0008);
+        transform-origin: 2px 2px;
+        z-index: 3;
+      }
+      #halo {
+        width: 32px;
+        height: 32px;
+        border: 2px solid #5affa8;
+        position: absolute;
+        pointer-events: none;
+        border-radius: 50%;
+        z-index: 2;
+        display: none;
+      }
+    </style>
+  </head>
+  <body class="popup-open">
+    <header>
+      <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+      <svg style="opacity: 0.45" viewBox="0 0 24 24">
+        <path d="M4 12h16m-7-7 7 7-7 7" />
+      </svg>
+      <svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" /></svg>
+      <div class="address">
+        <svg viewBox="0 0 24 24">
+          <circle cx="8" cy="7" r="3" />
+          <path d="M11 7h10M3 7h2M3 17h10M19 17h2" />
+          <circle cx="16" cy="17" r="3" />
+        </svg>
+        <div>atlas.example<span>/wallpapers/alpine</span></div>
+      </div>
+      <div id="icon"><img alt="Ario" src="/icon/32.png" /></div>
+      <svg viewBox="0 0 24 24">
+        <path
+          d="M4 5h6a3 3 0 1 1 5 0h4v5a3 3 0 1 1 0 5v5h-5a3 3 0 1 0-5 0H4v-5a3 3 0 1 0 0-5z"
+        />
+      </svg>
+      <svg viewBox="0 0 24 24">
+        <path d="M12 5h.1m-.1 7h.1m-.1 7h.1" stroke-width="3.6" />
+      </svg>
+    </header>
+    <main>
+      <svg viewBox="0 0 916 608" id="land">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1">
+            <stop stop-color="#6ca9aa" />
+            <stop offset=".31" stop-color="#f8d3a6" />
+            <stop offset=".5" stop-color="#f5a078" />
+          </linearGradient>
+        </defs>
+        <path fill="url(#sky)" d="M0 0H916V608H0z" />
+        <circle cx="458" cy="149" r="73" fill="#ffefc2" />
+        <g id="ranges"></g>
+      </svg>
+      <article>
+        <small>WALLPAPER COLLECTION &nbsp; / &nbsp; 01</small>
+        <h1>Alpine Atlas</h1>
+        <p>12 mountain landscapes &nbsp;·&nbsp; 4K &nbsp;·&nbsp; 48 MB</p>
+        <button id="download">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" /></svg
+          >Download ZIP
+        </button>
+      </article>
+    </main>
+    <iframe title="Ario" src="/popup.html"></iframe>
+    <div id="halo"></div>
+    <svg id="mouse" viewBox="0 0 25 30">
+      <path
+        d="M2 2L22 16L13.5 17L18 26L13 28L9 19L2 25Z"
+        fill="#fff"
+        stroke="#101c1b"
+        stroke-width="1.7"
+        stroke-linejoin="round"
+      />
+    </svg>
+    <script>
+      // Seeded ridges and trees keep the artwork identical across takes.
+      let seed = 356;
+      function random() {
+        seed = (seed * 16807) % 2147483647;
+        return seed / 2147483647;
+      }
+      // prettier-ignore
+      const layers = [
+        ['#b78979', [151,122,155,119,155,176,145,176,153,148,174,157,126,150,129,117,127]],
+        ['#977a73', [99,143,190,154,118,173,207,198,174,214,177,150,181,160,169,102,72]],
+        ['#586f70', [170,195,169,191,218,191,208,240,222,210,239,216,185,173,139,166,135]],
+        ['#396263', [115,154,203,220,241,232,264,269,258,245,210,192,218,205,182,195,209]],
+        ['#255150', [199,215,243,268,255,269,277,286,276,268,269,236,241,232,210,199,196]],
+        ['#183f3e', [245,225,249,265,280,290,295,308,300,292,277,284,264,246,256,239,219]],
+        ['#102e2e', [258,272,312,319,333,334,351,356,375,341,326,314,307,279,292,297,253]],
+        ['#0b2425', [352,354,405,460,510,550,596,626,645,645,619,556,507,454,421,394,369]]
+      ];
+      const ranges = document.querySelector('#ranges');
+      for (const [layer, [color, heights]] of layers.entries()) {
+        let ridge = 'M0 609',
+          trees = '';
+        const density = [1, 0.75, 0.55, 0.3][layer - 4];
+        const maxHeight = [22, 44, 86, 163][layer - 4];
+        function segment(x, y, endX, endY, roughness) {
+          if (endX - x > 4) {
+            const midX = (x + endX) / 2;
+            const midY = (y + endY) / 2 + roughness * (random() - 0.5);
+            segment(x, y, midX, midY, roughness * 0.6);
+            segment(midX, midY, endX, endY, roughness * 0.6);
+            return;
+          }
+          ridge += `L${x} ${y} ${endX} ${endY}`;
+          if (!density || random() >= density) return;
+          const edge = Math.abs(x - 458) / 458;
+          const height =
+            (random() * 0.75 + 0.25) * maxHeight * (0.15 + 1.15 * edge ** 1.8);
+          const top = y - height;
+          for (const direction of [1, -1]) {
+            const trunk = x - direction * 0.6;
+            trees += `M${trunk} ${top}`;
+            for (let i = 1; i <= 5; i++) {
+              const w = direction * i * height * 0.036;
+              trees += ` L${x + w} ${top + height * (0.12 + i * 0.185)} l${-w * 0.48} ${-height * 0.065}`;
+            }
+            trees += `L${trunk} ${y + 6}Z`;
+          }
+        }
+        const step = 916 / (heights.length - 1);
+        for (let i = 0; i < heights.length - 1; i++) {
+          segment(
+            i * step,
+            heights[i],
+            (i + 1) * step,
+            heights[i + 1],
+            layer < 3 ? 26 : 9,
+          );
+        }
+        ranges.insertAdjacentHTML(
+          'beforeend',
+          `<path fill="${color}" d="${ridge}L916 609Z"/><path fill="${color}" d="${trees}"/>`,
+        );
+      }
+      const mouse = document.querySelector('#mouse');
+      const halo = document.querySelector('#halo');
+      window.drawCursor = ([x, y, pulse]) => {
+        Object.assign(mouse.style, {
+          left: x - 2 + 'px',
+          top: y - 2 + 'px',
+          transform: pulse === 1 ? 'scale(.83)' : 'none',
+        });
+        Object.assign(halo.style, {
+          display: pulse ? 'block' : 'none',
+          left: x - 16 + 'px',
+          top: y - 16 + 'px',
+          transform: `scale(${0.53 + pulse * 0.22})`,
+          opacity: 1 - pulse * 0.18,
+        });
+      };
+      document.querySelector('main').addEventListener('click', (event) => {
+        const capture = Boolean(event.target.closest('#download'));
+        if (capture) document.querySelector('iframe').contentWindow.capture();
+        document.body.classList.toggle('popup-open', capture);
+      });
+    </script>
+  </body>
+</html>

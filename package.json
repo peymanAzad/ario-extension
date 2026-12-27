@@ -11,6 +11,7 @@
     "postinstall": "wxt prepare",
     "dev": "wxt -b chrome --mv3",
     "dev:firefox": "wxt -b firefox --mv3",
+    "demo": "pnpm build:chrome && node scripts/demo/record.mjs",
     "typecheck": "wxt prepare && tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

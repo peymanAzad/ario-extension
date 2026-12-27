@@ -69,3 +69,7 @@ Use `pnpm zip:firefox` for Firefox only. WXT, Vite, and all package versions res
 The outputs under `.output/` are `ario-extension-0.1.0-chrome.zip`, `ario-extension-0.1.0-firefox.zip`, and `ario-extension-0.1.0-firefox-sources.zip`. The unpacked extension files are under `.output/chrome-mv3/` and `.output/firefox-mv3/`. To compare two builds, compare the files inside the ZIPs independently of archive metadata.
 
 See [Privacy](docs/release/PRIVACY.md) and [Verification and store materials](docs/release/STORE.md).
+
+## Regenerate the demo
+
+Run `pnpm demo` from the repository root to rebuild the Chrome popup and record the GIF and reduced-motion preview. See the [recording guide](docs/demo.md) for prerequisites and how to change the walkthrough.
