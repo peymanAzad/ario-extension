@@ -7,7 +7,7 @@ export function Brand() {
       <span className="grid size-[31px] place-items-center rounded-[9px] bg-primary-muted text-primary">
         <ArrowDownToLine size={20} aria-hidden="true" />
       </span>
-      <span className="text-[21px] font-[650] tracking-[-0.05em]">ario</span>
+      <span className="text-[21px] font-[650] tracking-[-0.05em]">Ario</span>
     </div>
   );
 }

@@ -138,6 +138,88 @@ it('shows upgrade guidance when the daemon cannot open folders', async () => {
   expect(post).not.toHaveBeenCalled();
 });
 
+it('opens the containing folder from active download details without pausing the transfer', async () => {
+  const user = userEvent.setup();
+  const { items, calls } = setupMutableDownloads();
+  let requests = 0;
+  let finishRequest: (() => void) | undefined;
+  const response = new Promise<void>((resolve) => {
+    finishRequest = resolve;
+  });
+  server.use(
+    http.get(healthUrl, () =>
+      HttpResponse.json({ ...health, open_download_folder: true }),
+    ),
+    http.post(`${downloadsUrl}/1/open-folder`, async ({ request }) => {
+      expect(await request.text()).toBe('');
+      requests += 1;
+      await response;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderPage(<Popup />);
+  await screen.findByText('Movie.mp4');
+  await user.click(button('Download details for Movie.mp4'));
+  const dialog = await screen.findByRole('dialog');
+  const openFolder = await within(dialog).findByRole('button', {
+    name: 'Open containing folder',
+  });
+  await waitFor(() => expect(openFolder).toBeEnabled());
+  try {
+    await user.click(openFolder);
+    await waitFor(() => expect(requests).toBe(1));
+    expect(openFolder).toBeDisabled();
+    expect(
+      within(dialog).getByRole('button', { name: 'Pause' }),
+    ).toBeDisabled();
+    expect(screen.queryByText('Pausing…')).toBeNull();
+  } finally {
+    finishRequest?.();
+  }
+  await waitFor(() => expect(openFolder).toBeEnabled());
+  expect(items.get(1)?.download.status).toBe('Active');
+  expect(calls).toEqual([]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('reports an older daemon restriction and other folder errors in active download details', async () => {
+  const user = userEvent.setup();
+  setupMutableDownloads();
+  let requests = 0;
+  server.use(
+    http.get(healthUrl, () =>
+      HttpResponse.json({ ...health, open_download_folder: true }),
+    ),
+    http.post(`${downloadsUrl}/1/open-folder`, () => {
+      requests += 1;
+      return requests === 1
+        ? rejection(
+            'Only completed downloads can open their containing folder.',
+            409,
+          )
+        : rejection('The download folder is missing or inaccessible.', 409);
+    }),
+  );
+  renderPage(<Popup />);
+  await screen.findByText('Movie.mp4');
+  await user.click(button('Download details for Movie.mp4'));
+  const dialog = await screen.findByRole('dialog');
+  const openFolder = await within(dialog).findByRole('button', {
+    name: 'Open containing folder',
+  });
+  await waitFor(() => expect(openFolder).toBeEnabled());
+  await user.click(openFolder);
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    'Update the Ario daemon to open folders while downloading.',
+  );
+  await waitFor(() => expect(openFolder).toBeEnabled());
+  await user.click(openFolder);
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    'The download folder is missing or inaccessible.',
+  );
+  expect(requests).toBe(2);
+});
+
 it('extracts unique links and magnets from mixed prose while preserving encoded URLs', () => {
   const signed = 'https://example.test/file_(1).zip?key=x%2By%26z';
   expect(

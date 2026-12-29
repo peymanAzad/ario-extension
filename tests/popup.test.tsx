@@ -12,6 +12,7 @@ it('renders the downloads shell and opens browser settings', async () => {
   renderPage(<Popup />);
 
   expect(screen.getByRole('heading', { name: 'Downloads' })).toBeVisible();
+  expect(screen.getByText('Ario', { exact: true })).toBeVisible();
   expect(
     screen.getByRole('complementary', { name: 'Library' }),
   ).toHaveTextContent('All downloads');

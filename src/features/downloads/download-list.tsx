@@ -37,6 +37,7 @@ export const categoryIcons = {
 type RowControls = {
   unavailable: boolean;
   pending: (item: DownloadLiveStatus) => boolean;
+  pausing: (item: DownloadLiveStatus) => boolean;
   onAction: (item: DownloadLiveStatus) => void;
   onOpenFile: (item: DownloadLiveStatus) => void;
   onOpenFolder: (item: DownloadLiveStatus) => void;
@@ -103,7 +104,7 @@ function DownloadRow({
                   : ''
             }
           >
-            {pending && status === 'Active' ? 'Pausing…' : label}
+            {controls.pausing(item) ? 'Pausing…' : label}
           </span>
           <span className="tabular-nums">
             {formatBytes(item.completed_length)} /{' '}

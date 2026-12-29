@@ -1,3 +1,4 @@
+import { FolderOpen } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { daemonKeys, useDownload } from '@/shared/api/queries';
@@ -32,7 +33,9 @@ export function DownloadDetailsDialog({
   visible,
   unavailable,
   isActionPending,
+  isPausing,
   action,
+  onOpenFolder,
   actionError,
   onClose,
   onRemoved,
@@ -44,7 +47,9 @@ export function DownloadDetailsDialog({
   visible: boolean;
   unavailable: boolean;
   isActionPending: (item: DownloadLiveStatus) => boolean;
+  isPausing: (item: DownloadLiveStatus) => boolean;
   action: (item: DownloadLiveStatus) => void;
+  onOpenFolder: (item: DownloadLiveStatus) => void;
   actionError?: string;
   onClose: () => void;
   onRemoved: (message: string) => void;
@@ -241,6 +246,19 @@ export function DownloadDetailsDialog({
               value={download.destination_path}
               onCopy={() => void copy(download.destination_path, 'Path')}
             />
+            {(statusKey(item) === 'Active' ||
+              statusKey(item) === 'Completed') && (
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-self-start"
+                disabled={blocked}
+                onClick={() => onOpenFolder(item)}
+              >
+                <FolderOpen aria-hidden="true" />
+                Open containing folder
+              </Button>
+            )}
           </div>
           <div className="workflow-actions">
             <Button
@@ -281,9 +299,7 @@ export function DownloadDetailsDialog({
               disabled={blocked || pending}
               onClick={() => action(item)}
             >
-              {pending && statusKey(item) === 'Active'
-                ? 'Pausing…'
-                : downloadActions[statusKey(item)]}
+              {isPausing(item) ? 'Pausing…' : downloadActions[statusKey(item)]}
             </Button>
           </div>
         </>

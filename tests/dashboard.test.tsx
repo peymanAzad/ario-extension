@@ -202,6 +202,7 @@ it('virtualizes ten thousand rows and supports keyboard navigation to the last r
       controls={{
         unavailable: false,
         pending: () => false,
+        pausing: () => false,
         onAction: vi.fn(),
         onOpenFile: vi.fn(),
         onOpenFolder: vi.fn(),

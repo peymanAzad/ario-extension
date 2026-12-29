@@ -19,6 +19,7 @@ import {
 } from '@/shared/api/queries';
 import { writeDownload } from '@/shared/browser/messages';
 import type { DownloadLiveStatus } from '@/shared/types/daemon';
+import { ArioError } from '@/shared/types/connection';
 import { ConnectionStatus } from '@/features/connection/connection-status';
 import { Confirmation } from '@/features/confirmation/confirmation';
 import { QueueEditor } from '@/features/queues/queue-editor';
@@ -58,6 +59,8 @@ type Workflow =
 type QueueView =
   | { name: 'manage' }
   | { name: 'editor'; id: number | null; fromManager: boolean };
+
+type DownloadAction = 'transfer' | 'openFolder' | 'openFile';
 
 export function Popup({
   confirmation,
@@ -135,8 +138,8 @@ function Dashboard({
   const [workflow, setWorkflow] = useState<Workflow>();
   const [queueView, setQueueView] = useState<QueueView>();
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
-  const [acting, setActing] = useState(new Set<number>());
-  const actionLocks = useRef(new Set<number>());
+  const [acting, setActing] = useState(new Map<number, DownloadAction>());
+  const actionLocks = useRef(new Map<number, DownloadAction>());
   const [pausing, setPausing] = useState(new Map<number, string | null>());
 
   useEffect(() => {
@@ -196,9 +199,16 @@ function Dashboard({
         (selectedQueue === undefined || download.queue_id === selectedQueue.id),
     );
 
-  function actionPending(item: DownloadLiveStatus) {
+  function isPausing(item: DownloadLiveStatus) {
     const { id, status, aria2_gid: gid } = item.download;
-    return acting.has(id) || (status === 'Active' && pausing.get(id) === gid);
+    return (
+      status === 'Active' &&
+      (acting.get(id) === 'transfer' || pausing.get(id) === gid)
+    );
+  }
+
+  function actionPending(item: DownloadLiveStatus) {
+    return acting.has(item.download.id) || isPausing(item);
   }
 
   async function runAction(
@@ -209,7 +219,13 @@ function Dashboard({
     if (unavailable || actionPending(item) || actionLocks.current.has(id))
       return;
     const expectedStatus = statusKey(item);
-    if (action && expectedStatus !== 'Completed') return;
+    if (action === 'openFile' && expectedStatus !== 'Completed') return;
+    if (
+      action === 'openFolder' &&
+      expectedStatus !== 'Active' &&
+      expectedStatus !== 'Completed'
+    )
+      return;
     if (action === 'openFolder' && !health.data?.open_download_folder) {
       setNotice({
         message: 'Update the Ario daemon to open download folders.',
@@ -224,8 +240,8 @@ function Dashboard({
       });
       return;
     }
-    actionLocks.current.add(id);
-    setActing(new Set(actionLocks.current));
+    actionLocks.current.set(id, action ?? 'transfer');
+    setActing(new Map(actionLocks.current));
     setNotice(undefined);
     try {
       if (action) {
@@ -243,7 +259,19 @@ function Dashboard({
         );
       }
     } catch (error) {
-      setNotice({ message: workflowError(error), error: true });
+      const completedOnly =
+        action === 'openFolder' &&
+        expectedStatus === 'Active' &&
+        error instanceof ArioError &&
+        error.detail.status === 409 &&
+        error.message ===
+          'Only completed downloads can open their containing folder.';
+      setNotice({
+        message: completedOnly
+          ? 'Update the Ario daemon to open folders while downloading.'
+          : workflowError(error),
+        error: true,
+      });
     } finally {
       if (!action) {
         await queryClient.invalidateQueries({
@@ -251,7 +279,7 @@ function Dashboard({
         });
       }
       actionLocks.current.delete(id);
-      setActing(new Set(actionLocks.current));
+      setActing(new Map(actionLocks.current));
     }
   }
 
@@ -688,6 +716,7 @@ function Dashboard({
               controls={{
                 unavailable: unavailable || downloads.isError,
                 pending: actionPending,
+                pausing: isPausing,
                 onAction: (item) => void runAction(item),
                 onOpenFile: (item) => void runAction(item, 'openFile'),
                 onOpenFolder: (item) => void runAction(item, 'openFolder'),
@@ -741,7 +770,9 @@ function Dashboard({
           visible={visible}
           unavailable={unavailable}
           isActionPending={actionPending}
+          isPausing={isPausing}
           action={runAction}
+          onOpenFolder={(item) => void runAction(item, 'openFolder')}
           actionError={notice?.error ? notice.message : undefined}
           onClose={() => {
             setWorkflow(undefined);
