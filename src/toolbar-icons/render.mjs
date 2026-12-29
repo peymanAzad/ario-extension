@@ -15,27 +15,31 @@ const frames = [
   { name: 'received-peak', glow: 280, pulse: 166 },
   { name: 'received-fall', glow: 200, pulse: 322 },
 ];
-const browser = await chromium.launch({ executablePath: env.CHROME_PATH });
-try {
-  const page = await browser.newPage();
-  await page.setContent(`
+const markup = `
     <style>${css}</style>
     <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <radialGradient id="green">
-          <stop offset="15%" stop-color="#60d99b" />
-          <stop offset="100%" stop-color="#60d99b" stop-opacity="0" />
+        <radialGradient id="glow">
+          <stop offset="15%" />
+          <stop offset="100%" stop-opacity="0" />
         </radialGradient>
       </defs>
       <rect class="tile" x="0.1" y="0.1" width="15.8" height="15.8" rx="4.4" />
-      <ellipse class="halo" cx="8" cy="7" rx="7.3" ry="6.4" fill="url(#green)" />
+      <ellipse class="halo" cx="8" cy="7" rx="7.3" ry="6.4" fill="url(#glow)" />
       <path class="arrow" d="M8 3.5v6.25m-3.25-3.25L8 9.75l3.25-3.25" />
       <path class="tray" d="M4.25 12.5h7.5" />
     </svg>
-  `);
-  for (const size of [16, 32]) {
-    await page.setViewportSize({ width: size, height: size });
+  `;
+const browser = await chromium.launch({ executablePath: env.CHROME_PATH });
+try {
+  for (const size of [16, 32, 48, 96, 128]) {
+    // Keep each transparent canvas at a fixed size to avoid stale pixels on resize.
+    const page = await browser.newPage({
+      viewport: { width: size, height: size },
+    });
+    await page.setContent(markup);
     for (const { name, glow, pulse } of frames) {
+      if (size > 32 && name !== 'idle') continue;
       await page.locator('svg').evaluate(
         (svg, time) => {
           svg.querySelector('.halo').getAnimations()[0].currentTime = time.glow;
@@ -51,6 +55,7 @@ try {
         path: fileURLToPath(new URL(`../public/icon/${file}`, import.meta.url)),
       });
     }
+    await page.close();
   }
 } finally {
   await browser.close();

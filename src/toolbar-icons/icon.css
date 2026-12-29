@@ -7,8 +7,21 @@ svg {
   display: block;
 }
 
+/* Store icons have a transparent inset. Toolbar icons use the full canvas. */
+@media (min-width: 48px) {
+  body {
+    display: grid;
+    place-items: center;
+  }
+
+  svg {
+    width: 75%;
+    height: 75%;
+  }
+}
+
 .tile {
-  fill: #def2e9;
+  fill: #ebeaf5;
   stroke: #fff;
   stroke-width: 0.2;
 }
@@ -18,10 +31,14 @@ svg {
   animation: glow 280ms linear both paused;
 }
 
+#glow stop {
+  stop-color: #cba6f7;
+}
+
 .arrow,
 .tray {
   fill: none;
-  stroke: #207559;
+  stroke: #8839ef;
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -43,21 +60,20 @@ svg {
   100% {
     transform: scale(1);
     stroke-width: 1.5;
-    stroke: #207559;
     filter: none;
   }
 
   36% {
     transform: scale(1.22);
     stroke-width: 1.8;
-    stroke: #126145;
-    filter: drop-shadow(0 0 1px #65e5a1);
+    stroke: #6320bd;
+    filter: drop-shadow(0 0 1px #cba6f7);
   }
 
   70% {
     transform: scale(1.1);
     stroke-width: 1.65;
-    stroke: #176c4e;
-    filter: drop-shadow(0 0 0.5px #65e5a1);
+    stroke: #752cda;
+    filter: drop-shadow(0 0 0.5px #cba6f7);
   }
 }

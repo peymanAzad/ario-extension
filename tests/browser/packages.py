@@ -13,6 +13,10 @@ PACKAGE = json.loads(Path("package.json").read_text())
 PREFIX = f"{PACKAGE['name']}-{PACKAGE['version']}"
 PAGES = {"popup.html", "options.html", "confirmation.html"}
 ICONS = {str(size): f"icon/{size}.png" for size in (16, 32, 48, 96, 128)}
+ICON_SIZES = {name: int(size) for size, name in ICONS.items()}
+for frame in ("glow-low", "glow-mid", "active", "received-rise", "received-peak", "received-fall"):
+    for size in (16, 32):
+        ICON_SIZES[f"icon/toolbar-{frame}-{size}.png"] = size
 CSP = "script-src 'self'; object-src 'none'; base-uri 'none'"
 
 
@@ -102,7 +106,7 @@ def verify_package(browser):
     assert b"SIL OPEN FONT LICENSE" in files["LICENSE-ui.txt"]
     for name, data in files.items():
         path = PurePosixPath(name)
-        assert name in root_files or name in ICONS.values() or (
+        assert name in root_files or name in ICON_SIZES or (
             len(path.parts) == 2 and (
                 (path.parent.name == "chunks" and path.suffix == ".js")
                 or (path.parent.name == "assets" and path.suffix in {".css", ".woff2"})
@@ -120,10 +124,11 @@ def verify_package(browser):
         if path.suffix == ".js":
             assert not re.search(rb"""\b(?:import\s*\(\s*|from\s*|importScripts\s*\(\s*)['"](?:https?:)?//""", data), name
     assert any(name.startswith("assets/inter-latin-wght-normal-") for name in files)
-    for size, name in ICONS.items():
+    for name, size in ICON_SIZES.items():
         data = files[name]
+        assert data == (Path("src/public") / name).read_bytes(), f"Stale icon {name}"
         assert data.startswith(b"\x89PNG\r\n\x1a\n")
-        assert struct.unpack(">II", data[16:24]) == (int(size), int(size))
+        assert struct.unpack(">II", data[16:24]) == (size, size), name
     print(f"Verified {archive}")
 
 
